@@ -29,7 +29,7 @@ export default function IntroExperience() {
 
   useEffect(() => {
     loadLeashCanvas().then(() => setLoadTarget((t) => Math.max(t, 72))).catch(() => setLoadTarget(100));
-    // Never keep visitors waiting on a slow device: finish loading after 8 s regardless.
+    // Finish loading after 8 s regardless, so slow devices are not left waiting.
     const cap = setTimeout(() => setLoadTarget(100), 8000);
     return () => clearTimeout(cap);
   }, []);

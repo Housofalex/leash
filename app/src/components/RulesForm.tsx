@@ -1,6 +1,5 @@
 "use client";
-// The form for the spending rules: daily limit, per-transaction limit and allowlist.
-// Used both to CREATE a Leash and to UPDATE its rules.
+// Spending rules form, used for both create_leash and update_rules.
 import { PublicKey } from "@solana/web3.js";
 import type BN from "bn.js";
 import { useState, type FormEvent } from "react";
@@ -15,20 +14,19 @@ export default function RulesForm({ initialDaily, initialPerTx, initialAllowlist
 }) {
   const [daily, setDaily] = useState(initialDaily);
   const [perTx, setPerTx] = useState(initialPerTx);
-  // The allowlist is typed as text: one address per line.
+  // Allowlist as text, one address per line.
   const [allowText, setAllowText] = useState(initialAllowlist.join("\n"));
   const [error, setError] = useState("");
 
   function handleSubmit(e: FormEvent) {
-    e.preventDefault(); // stop the browser from reloading the page
+    e.preventDefault();
     setError("");
     try {
       const dailyLimit = solToLamports(daily);
       const perTxLimit = solToLamports(perTx);
-      // Same check as the program does, so we can show a clear message early.
+      // Mirrors the on-chain validation to show a clear error early.
       if (perTxLimit.gt(dailyLimit)) throw new Error("The per-transaction limit cannot be bigger than the daily limit.");
 
-      // Split the text into lines, drop empty lines and duplicates.
       const lines = [...new Set(allowText.split(/[\s,]+/).map((l) => l.trim()).filter(Boolean))];
       const bad = lines.find((l) => !isAddress(l));
       if (bad) throw new Error(`"${bad}" is not a valid Solana address.`);

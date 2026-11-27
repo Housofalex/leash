@@ -6,8 +6,7 @@ use crate::{constants::*, error::LeashError, state::Leash};
 pub struct CloseLeash<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
-    // close = owner: Anchor sends ALL the SOL (including the rent) to the owner
-    // and deletes the account.
+    // `close = owner` returns all lamports, including rent, and closes the account.
     #[account(
         mut,
         seeds = [LEASH_SEED, leash.owner.as_ref(), leash.agent.as_ref()],
@@ -19,6 +18,5 @@ pub struct CloseLeash<'info> {
 }
 
 pub fn handle_close_leash(_ctx: Context<CloseLeash>) -> Result<()> {
-    // Nothing else to do: the `close = owner` rule above does the work.
     Ok(())
 }

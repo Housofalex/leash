@@ -1,5 +1,4 @@
-// SAMPLE DATA for preview mode (development only, see preview.ts).
-// Nothing here touches the blockchain. Addresses are made from fixed demo seeds.
+// Sample data for preview mode (development only, see preview.ts). No chain access.
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import type { LeashState } from "@/components/LeashStatus";
@@ -7,8 +6,8 @@ import { findLeashAddress, solToLamports, type LeashErrorInfo } from "./leash";
 
 export type PreviewPayResult = { ok: boolean; signature?: string; blocked?: LeashErrorInfo | null; error?: string };
 
-// A text that only exists in this file. The build check searches for it to prove this
-// file is NOT in the production build.
+// Unique to this module; the build check searches for it to prove the module
+// is absent from the production build.
 export const PREVIEW_MARKER = "leash-preview-sample-data-v1";
 
 export type PreviewData = {
@@ -17,7 +16,7 @@ export type PreviewData = {
   owner: PublicKey;
   agentInfo: { address: string; balance: number; aiEnabled: boolean };
   leash: LeashState | null;
-  // Fake "agent pays" that applies the same rules locally (for screenshots only).
+  // Simulates agent_pay's rules locally.
   pay: (recipient: string, amountSol: string) => Promise<PreviewPayResult>;
 };
 

@@ -1,7 +1,6 @@
 // POST /api/agent/understand  { text }
-// Turns a plain request ("pay 0.05 SOL to X for hosting") into a payment the human can confirm.
-// With ANTHROPIC_API_KEY set, Claude reads it; otherwise a simple text reader does.
-// Nothing is paid here: paying happens only after the human clicks "Confirm".
+// Parses a free-text request into a payment intent for the owner to confirm.
+// Uses Claude when ANTHROPIC_API_KEY is set, otherwise the regex parser. Never pays.
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
@@ -9,16 +8,15 @@ import { aiEnabled } from "@/lib/agent.server";
 import { isAddress, solToLamports } from "@/lib/leash";
 import { parseWithoutAI, type PaymentIntent } from "@/lib/parseRequest";
 
-// The model the AI step uses.
 const MODEL = "claude-haiku-4-5";
 
-// The exact shape we want back from Claude (checked automatically by the SDK).
+// Structured output schema, validated by the SDK.
 const IntentSchema = z.object({
   is_payment_request: z.boolean(),
-  amount_sol: z.string(),   // decimal text like "0.05", empty if missing
-  recipient: z.string(),    // the Solana address exactly as written, empty if missing
-  purpose: z.string(),      // short reason, e.g. "hosting"
-  explanation: z.string(),  // one or two plain sentences for the owner
+  amount_sol: z.string(),   // empty if missing
+  recipient: z.string(),    // empty if missing
+  purpose: z.string(),
+  explanation: z.string(),
 });
 
 const SYSTEM_PROMPT = `You are the payment assistant of an AI agent whose wallet is controlled by "Leash", a Solana program that enforces spending rules on-chain.
@@ -34,7 +32,6 @@ export async function POST(request: Request) {
   if (!text?.trim()) return Response.json({ error: "Type a request first." }, { status: 400 });
   if (text.length > 2000) return Response.json({ error: "That message is too long." }, { status: 400 });
 
-  // No key -> simple reader.
   if (!aiEnabled()) return Response.json(parseWithoutAI(text));
 
   try {
@@ -52,8 +49,7 @@ export async function POST(request: Request) {
     if (!out.is_payment_request) {
       return Response.json({ error: `The AI did not see a payment request here. ${out.explanation}` });
     }
-    // Safety checks: never trust the AI blindly.
-    // The address must be valid AND appear exactly in what the human typed.
+    // Never trust the model: the address must be valid and appear verbatim in the input.
     if (!isAddress(out.recipient) || !text.includes(out.recipient)) {
       return Response.json({ error: `I could not find a valid recipient address in your message. ${out.explanation}` });
     }
@@ -72,7 +68,7 @@ export async function POST(request: Request) {
     };
     return Response.json(intent);
   } catch (err) {
-    // AI not reachable or key wrong? Fall back to the simple reader so the demo keeps working.
+    // Fall back to the regex parser on any AI failure.
     let reason = "AI error";
     if (err instanceof Anthropic.AuthenticationError) reason = "the Anthropic API key was rejected";
     else if (err instanceof Anthropic.RateLimitError) reason = "the AI is rate-limited right now";

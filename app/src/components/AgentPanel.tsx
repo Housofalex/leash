@@ -1,7 +1,6 @@
 "use client";
-// The agent side: a chat box where you ask the agent to pay, a confirm step,
-// and "Test the leash" buttons that make the agent try to break the rules.
-// Every result is reported to the dashboard, which plays it on the leash.
+// Agent side: free-text payment requests with a confirm step, plus "Test the leash"
+// actions that deliberately break each rule. Results are reported to the dashboard.
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import { useState, type FormEvent } from "react";
@@ -10,12 +9,9 @@ import type { PaymentIntent } from "@/lib/parseRequest";
 import { effectiveSpent, spendable, type LeashState } from "./LeashStatus";
 import { Button, Section, TxLink } from "./ui";
 
-// What /api/agent/pay sends back.
 export type PayResult = { ok: boolean; signature?: string; blocked?: LeashErrorInfo | null; error?: string };
-// What we tell the dashboard after each payment attempt.
 export type PayReport = PayResult & { label: string; amountSol: string; recipient: string };
 
-// One message in the chat.
 type ChatItem =
   | { kind: "you"; text: string }
   | { kind: "agent"; text: string }
@@ -28,12 +24,11 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
 }) {
   const [text, setText] = useState("");
   const [chat, setChat] = useState<ChatItem[]>([]);
-  const [intent, setIntent] = useState<PaymentIntent | null>(null); // waiting for "Confirm"
+  const [intent, setIntent] = useState<PaymentIntent | null>(null); // awaiting confirmation
   const [busy, setBusy] = useState<string | null>(null);
 
   const say = (item: ChatItem) => setChat((c) => [...c, item]);
 
-  // Step 1: send the typed request to the server, which reads it (AI or fallback).
   async function ask(e: FormEvent) {
     e.preventDefault();
     if (!text.trim() || busy) return;
@@ -56,7 +51,6 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
     }
   }
 
-  // Step 2: the human confirmed -> the server signs agent_pay; Solana decides.
   async function pay(recipient: string, amountSol: string, label: string) {
     setBusy("Paying. Solana is checking the rules…");
     try {
@@ -87,32 +81,32 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
     pay(i.recipient, i.amountSol, `Pay ${i.amountSol} SOL to ${shortAddress(i.recipient)}${i.purpose ? ` for ${i.purpose}` : ""}`);
   }
 
-  // --- Test the leash: deliberately break the rules ---
+  // --- Rule tests: each attempt is expected to be rejected on-chain ---
   const perTx = leash.account.perTxLimit;
   const remainingToday = BN.max(new BN(0), leash.account.dailyLimit.sub(effectiveSpent(leash)));
   const firstAllowed = leash.account.allowlist[0]?.toBase58();
   const overAmount = lamportsToSol(perTx.add(solToLamports("0.01")));
 
   function tryOverspend() {
-    // Pay MORE than one payment may be: per-tx limit + 0.01 SOL, to an allowed address.
+    // Per-tx limit + 0.01 SOL to an allowlisted address.
     const to = firstAllowed ?? Keypair.generate().publicKey.toBase58();
     say({ kind: "you", text: `Test: pay ${overAmount} SOL to ${shortAddress(to)}, over the ${lamportsToSol(perTx)} SOL per-payment limit.` });
     pay(to, overAmount, `Overspend: ${overAmount} SOL`);
   }
   function tryOverDaily() {
-    // A payment that fits the per-tx limit but not what is left for today.
+    // Within the per-tx limit but above what is left today.
     const amount = lamportsToSol(perTx);
     say({ kind: "you", text: `Test: pay ${amount} SOL with only ${lamportsToSol(remainingToday)} SOL left today.` });
     pay(firstAllowed!, amount, `Over today's limit: ${amount} SOL`);
   }
   function tryStranger() {
-    // A small payment to a random address that is NOT on the allowlist.
+    // Small payment to a random address not on the allowlist.
     const stranger = Keypair.generate().publicKey.toBase58();
     say({ kind: "you", text: `Test: pay 0.001 SOL to a stranger, ${shortAddress(stranger)}.` });
     pay(stranger, "0.001", "Pay a stranger 0.001 SOL");
   }
 
-  // Warnings shown BEFORE paying (a preview only: the real check happens on Solana).
+  // Client-side warnings only; enforcement happens on-chain.
   const warnings: string[] = [];
   if (intent) {
     let amount: BN | null = null;
@@ -203,7 +197,6 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
   );
 }
 
-// One line in the chat (plain, no bubbles).
 function ChatLine({ item }: { item: ChatItem }) {
   if (item.kind === "you") {
     return <p className="text-sm text-fg"><span className="text-muted">You: </span>{item.text}</p>;

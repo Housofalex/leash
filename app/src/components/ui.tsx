@@ -1,11 +1,9 @@
 "use client";
-// Small reusable building blocks. They are kept QUIET on purpose:
-// the only bold thing on the page is the leash itself.
+// Shared UI primitives, deliberately understated so the leash stays the focal point.
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 import { explorerTx, shortAddress } from "@/lib/leash";
 
-// A page section: a heading, optional helper text, and content. No box around it;
-// sections are separated by a thin line instead.
+// Section with heading and optional helper text, separated by a rule rather than boxed.
 export function Section({ title, action, intro, children, className = "", tour }: {
   title: string; action?: ReactNode; intro?: ReactNode; children: ReactNode; className?: string; tour?: string;
 }) {
@@ -21,7 +19,7 @@ export function Section({ title, action, intro, children, className = "", tour }
   );
 }
 
-// A button. primary = brass (one main action per area), quiet = outline.
+// primary = brass (one main action per area), quiet = outline.
 export function Button({ variant = "primary", className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "quiet" | "danger";
 }) {
@@ -39,7 +37,6 @@ export function Button({ variant = "primary", className = "", ...props }: Button
   );
 }
 
-// A text input with its label above it (sentence case, no all-caps).
 export function Field({ label, hint, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   return (
     <label className="block">
@@ -54,7 +51,7 @@ export function Field({ label, hint, ...props }: InputHTMLAttributes<HTMLInputEl
   );
 }
 
-// One "label ... value" line, used in the rules list.
+// Label/value row used in the rules list.
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-line/60 py-2.5 last:border-0">
@@ -64,7 +61,6 @@ export function Row({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-// "View on explorer" link for a transaction.
 export function TxLink({ signature, label }: { signature: string; label?: string }) {
   return (
     <a href={explorerTx(signature)} target="_blank" rel="noreferrer"
@@ -74,7 +70,6 @@ export function TxLink({ signature, label }: { signature: string; label?: string
   );
 }
 
-// An address in monospace, with a copy button.
 export function Address({ value, short = false }: { value: string; short?: boolean }) {
   return (
     <span className="inline-flex max-w-full items-center gap-2">

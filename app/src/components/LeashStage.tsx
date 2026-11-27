@@ -50,7 +50,7 @@ export default function LeashStage(p: StageProps) {
   );
 }
 
-// Plain-words explanation for each rule, using the real numbers when we have them.
+// Rule explanations, using actual values when available.
 export function blockSentence(name: string, ctx: { amount?: string; perTx?: string; remaining?: string; recipient?: string }) {
   switch (name) {
     case "OverTxLimit":

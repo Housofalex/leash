@@ -2,7 +2,7 @@ use anchor_lang::prelude::*;
 
 use crate::{constants::*, error::LeashError, state::*};
 
-// Accounts used by every "owner only" settings change (update_rules, set_paused).
+// Shared by update_rules and set_paused.
 #[derive(Accounts)]
 pub struct OwnerOnly<'info> {
     pub owner: Signer<'info>,
@@ -21,7 +21,6 @@ pub fn handle_update_rules(
     per_tx_limit: u64,
     allowlist: Vec<Pubkey>,
 ) -> Result<()> {
-    // Same checks as when creating the leash.
     validate_rules(daily_limit, per_tx_limit, &allowlist)?;
 
     let leash = &mut ctx.accounts.leash;

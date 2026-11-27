@@ -1,7 +1,7 @@
-// Devnet end-to-end test for the AGENT side, through the running app's API (/api/agent/pay).
-// It checks that Leash blocks: RecipientNotAllowed, OverTxLimit, Paused, OverDailyLimit.
-// Needs: the app running (npm run dev) and a Leash created by `npm run smoke:owner`.
-// Run from the app folder:  npm run smoke:agent
+// Devnet end-to-end test of the agent side via the app's /api/agent/pay.
+// Expects RecipientNotAllowed, OverTxLimit, Paused and OverDailyLimit.
+// Requires the app running (npm run dev) and a Leash created by `npm run smoke:owner`.
+// Usage (from app/): npm run smoke:agent
 import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { Connection, Keypair } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
@@ -28,7 +28,7 @@ function expect(name: string, got: { ok: boolean; blocked?: { name: string }; er
 }
 
 async function main() {
-  // The owner is the CLI wallet (only used here to pause/unpause). Secrets are never printed.
+  // Owner = Solana CLI wallet, used only to pause/unpause. Secrets are never printed.
   const owner = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(`${homedir()}/.config/solana/id.json`, "utf8"))));
   const { address: agentAddress } = await (await fetch(`${APP}/api/agent`)).json();
   const connection = new Connection(RPC_URL, "confirmed");

@@ -1,19 +1,19 @@
-// Simple NON-AI reader for payment requests like "pay 0.05 SOL to <address> for hosting".
-// Used when no ANTHROPIC_API_KEY is set (or the AI call fails), so the app always works.
+// Regex-based parser for requests like "pay 0.05 SOL to <address> for hosting".
+// Fallback when ANTHROPIC_API_KEY is unset or the AI call fails.
 import { isAddress } from "./leash";
 
 export type PaymentIntent = {
-  amountSol: string;   // as text, e.g. "0.05"
-  recipient: string;   // Solana address
-  purpose: string;     // e.g. "hosting" (can be empty)
-  explanation: string; // one plain-English sentence for the human
+  amountSol: string;   // decimal text, e.g. "0.05"
+  recipient: string;
+  purpose: string;     // may be empty
+  explanation: string;
   source: "ai" | "fallback";
-  note?: string;       // e.g. why the AI was not used
+  note?: string;       // why the AI was not used
 };
 
-// Solana addresses are 32-44 characters of "base58" (no 0, O, I or l).
+// Base58, 32-44 characters.
 const ADDRESS_RE = /[1-9A-HJ-NP-Za-km-z]{32,44}/g;
-// A number followed by "SOL", e.g. "0.05 SOL", "1sol", "0,5 sol".
+// e.g. "0.05 SOL", "1sol", "0,5 sol".
 const AMOUNT_RE = /(\d+(?:[.,]\d+)?)\s*sol\b/i;
 
 export function parseWithoutAI(text: string): PaymentIntent | { error: string } {

@@ -1,4 +1,3 @@
-// One file per instruction, inside the instructions/ folder.
 pub mod agent_pay;
 pub mod close_leash;
 pub mod create_leash;

@@ -1,27 +1,26 @@
-// Types and small helpers about a Leash's live state.
-// (The visual part is now the leash stage and the rules list in the dashboard.)
+// Leash state type and derived values.
 import type { IdlAccounts } from "@anchor-lang/core";
 import type { PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import type { Leash } from "@/lib/idl/leash";
 import { DAY_SECONDS } from "@/lib/leash";
 
-// The decoded Leash account, plus a few numbers we read next to it.
+// Decoded Leash account plus values read alongside it.
 export type LeashState = {
   address: PublicKey;
   account: IdlAccounts<Leash>["leash"];
-  balance: number;  // all lamports in the account
-  rentMin: number;  // lamports that must stay (rent-exempt minimum)
-  now: number;      // when we read it (unix seconds), used for the 24h window
+  balance: number;  // lamports
+  rentMin: number;  // rent-exempt minimum, lamports
+  now: number;      // read time (unix seconds)
 };
 
-// "spent today" as the program will see it: if 24h passed, it is really 0 again.
+// spent_today as the program sees it: 0 once the 24h window has elapsed.
 export function effectiveSpent(state: LeashState): BN {
   const windowAge = state.now - state.account.windowStart.toNumber();
   return windowAge >= DAY_SECONDS ? new BN(0) : state.account.spentToday;
 }
 
-// How much SOL the agent can actually use (everything above the rent minimum).
+// Lamports above the rent-exempt minimum.
 export function spendable(state: LeashState): number {
   return Math.max(0, state.balance - state.rentMin);
 }

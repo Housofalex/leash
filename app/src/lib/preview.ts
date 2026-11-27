@@ -1,10 +1,8 @@
-// PREVIEW MODE: sample data so the dashboard can be screenshotted without Phantom.
-// It works ONLY in local development (`npm run dev`), opened with /app?preview=1 or ?preview=empty.
-//
-// Why it can never turn on in production: Next.js replaces process.env.NODE_ENV with the
-// fixed text "production" when it builds the app. The check below then becomes
-// `"production" === "development"`, which is always false, so the build drops the
-// sample-data file completely. There is no URL, setting or env var that can switch it on.
+// Preview mode: sample data so the dashboard can be screenshotted without a wallet.
+// Development only (`npm run dev`), via /app?preview=1 or ?preview=empty.
+// Next.js inlines process.env.NODE_ENV as "production" at build time, so the check
+// below is constant-false there and the sample-data module is dropped from the build.
+// No URL, setting or env var can enable it in production.
 import type { PreviewData } from "./previewData";
 
 export async function loadPreview(): Promise<PreviewData | null> {

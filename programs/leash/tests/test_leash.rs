@@ -1,5 +1,4 @@
-// Tests for the Leash program. They run the real compiled program (target/deploy/leash.so)
-// inside LiteSVM, a fast fake Solana blockchain that lives in memory.
+// Integration tests: load target/deploy/leash.so into LiteSVM.
 // Run with: anchor build && cargo test
 
 use {
@@ -17,28 +16,27 @@ use {
     solana_transaction::versioned::VersionedTransaction,
 };
 
-const SOL: u64 = 1_000_000_000; // 1 SOL = 1 billion lamports
-const DAILY: u64 = SOL; // daily limit used in most tests: 1 SOL
-const PER_TX: u64 = 4 * SOL / 10; // per-payment limit: 0.4 SOL
+const SOL: u64 = 1_000_000_000;
+const DAILY: u64 = SOL;
+const PER_TX: u64 = 4 * SOL / 10;
 
-// Everything a test needs: the fake chain, the people, and the leash address.
 struct Env {
     svm: LiteSVM,
     owner: Keypair,
     agent: Keypair,
-    recipient: Pubkey, // an allowlisted address
+    recipient: Pubkey, // allowlisted
     leash: Pubkey,
 }
 
-// ---------- helpers that build and send instructions ----------
+// ---------- helpers ----------
 
 fn leash_pda(owner: &Pubkey, agent: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[LEASH_SEED, owner.as_ref(), agent.as_ref()], &leash::id()).0
 }
 
-// Sends one instruction. The first signer pays the fee. Returns the error text on failure.
+// The first signer pays the fee. Returns the error text on failure.
 fn send(svm: &mut LiteSVM, ix: Instruction, signers: &[&Keypair]) -> Result<Vec<String>, String> {
-    svm.expire_blockhash(); // new blockhash, so identical transactions are not seen as duplicates
+    svm.expire_blockhash(); // otherwise identical transactions are rejected as duplicates
     let blockhash = svm.latest_blockhash();
     let msg = Message::new_with_blockhash(&[ix], Some(&signers[0].pubkey()), &blockhash);
     let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), signers).unwrap();
@@ -47,7 +45,7 @@ fn send(svm: &mut LiteSVM, ix: Instruction, signers: &[&Keypair]) -> Result<Vec<
         .map_err(|e| format!("{:?}", e.err))
 }
 
-// Checks that a transaction failed with exactly this Leash error.
+// Asserts the transaction failed with exactly this Leash error.
 fn assert_leash_err(res: Result<Vec<String>, String>, expected: LeashError) {
     let code = ERROR_CODE_OFFSET + expected as u32;
     let err = res.expect_err("transaction should have failed");
@@ -111,7 +109,6 @@ fn close_ix(signer: &Pubkey, leash: &Pubkey) -> Instruction {
     )
 }
 
-// Reads and decodes the Leash account data.
 fn read_leash(env: &Env) -> Leash {
     let acc = env.svm.get_account(&env.leash).unwrap();
     Leash::try_deserialize(&mut acc.data.as_slice()).unwrap()
@@ -121,15 +118,13 @@ fn balance(env: &Env, key: &Pubkey) -> u64 {
     env.svm.get_balance(key).unwrap_or(0)
 }
 
-// Moves the fake chain's clock forward by `seconds`.
 fn advance_time(svm: &mut LiteSVM, seconds: i64) {
     let mut clock: Clock = svm.get_sysvar();
     clock.unix_timestamp += seconds;
     svm.set_sysvar(&clock);
 }
 
-// Standard starting point: leash created (1 SOL/day, 0.4 SOL/tx, 1 allowed recipient)
-// and funded with 5 SOL.
+// Leash with 1 SOL/day, 0.4 SOL/tx and one allowlisted recipient, funded with 5 SOL.
 fn setup() -> Env {
     let mut svm = LiteSVM::new();
     let bytes = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/leash.so"));
@@ -140,7 +135,7 @@ fn setup() -> Env {
     let recipient = Keypair::new().pubkey();
     svm.airdrop(&owner.pubkey(), 100 * SOL).unwrap();
     svm.airdrop(&agent.pubkey(), SOL).unwrap(); // agent pays its own tx fees
-    svm.airdrop(&recipient, SOL).unwrap(); // existing account, so small payments are fine
+    svm.airdrop(&recipient, SOL).unwrap(); // pre-funded so it is already rent-exempt
 
     let leash = leash_pda(&owner.pubkey(), &agent.pubkey());
     send(&mut svm, create_ix(&owner.pubkey(), &agent.pubkey(), DAILY, PER_TX, vec![recipient]), &[&owner]).unwrap();
@@ -160,16 +155,14 @@ fn happy_path_full_lifecycle() {
     assert_eq!((s.daily_limit, s.per_tx_limit, s.spent_today, s.paused), (DAILY, PER_TX, 0, false));
     assert_eq!(s.allowlist, vec![env.recipient]);
 
-    // Agent pays 0.3 SOL to the allowlisted recipient.
     let before = balance(&env, &env.recipient);
     let ix = pay_ix(&env.agent.pubkey(), &env.leash, &env.recipient, 3 * SOL / 10);
     let logs = send(&mut env.svm, ix, &[&env.agent]).unwrap();
     assert_eq!(balance(&env, &env.recipient), before + 3 * SOL / 10);
     assert_eq!(read_leash(&env).spent_today, 3 * SOL / 10);
-    // The PaymentMade event shows up in the logs as "Program data: ...".
+    // PaymentMade is logged as "Program data: ...".
     assert!(logs.iter().any(|l| l.starts_with("Program data:")), "no event emitted");
 
-    // Owner can update rules and pause/unpause.
     let other = Keypair::new().pubkey();
     send(&mut env.svm, update_ix(&env.owner.pubkey(), &env.leash, 2 * SOL, SOL, vec![env.recipient, other]), &[&env.owner]).unwrap();
     let s = read_leash(&env);
@@ -179,17 +172,16 @@ fn happy_path_full_lifecycle() {
     send(&mut env.svm, pause_ix(&env.owner.pubkey(), &env.leash, false), &[&env.owner]).unwrap();
     assert!(!read_leash(&env).paused);
 
-    // Owner withdraws 1 SOL.
     let leash_before = balance(&env, &env.leash);
     send(&mut env.svm, withdraw_ix(&env.owner.pubkey(), &env.leash, SOL), &[&env.owner]).unwrap();
     assert_eq!(balance(&env, &env.leash), leash_before - SOL);
 
-    // Owner closes the leash: all remaining SOL goes back, the account is gone.
+    // Closing returns all remaining lamports and deletes the account.
     let leash_left = balance(&env, &env.leash);
     let owner_before = balance(&env, &env.owner.pubkey());
     send(&mut env.svm, close_ix(&env.owner.pubkey(), &env.leash), &[&env.owner]).unwrap();
     assert_eq!(balance(&env, &env.leash), 0);
-    // owner gets everything back, minus the 5000-lamport tx fee
+    // Owner receives it all, minus the 5000-lamport transaction fee.
     assert_eq!(balance(&env, &env.owner.pubkey()), owner_before + leash_left - 5000);
 }
 

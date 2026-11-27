@@ -1,7 +1,6 @@
-// Devnet smoke test for the OWNER actions, using the same Anchor calls as the dashboard.
-// The owner here is your Solana CLI wallet (instead of Phantom).
-// Run from the app folder:  npm run smoke:owner
-// It never prints any secret key: it only reads the keypair file to sign.
+// Devnet smoke test of the owner instructions, signed with the Solana CLI wallet.
+// Usage (from app/): npm run smoke:owner
+// Keypair files are only read to sign; secrets are never printed.
 import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
@@ -16,12 +15,12 @@ async function main() {
   const ownerPath = process.env.OWNER_KEYPAIR ?? `${homedir()}/.config/solana/id.json`;
   const agentPath = process.env.AGENT_KEYPAIR_PATH ?? `${homedir()}/.config/leash/agent-keypair.json`;
   const owner = loadKeypair(ownerPath);
-  const agent = loadKeypair(agentPath).publicKey; // we only need the agent's PUBLIC key here
+  const agent = loadKeypair(agentPath).publicKey;
 
   const connection = new Connection(RPC_URL, "confirmed");
   const program = walletProgram(new AnchorProvider(connection, new Wallet(owner), { commitment: "confirmed" }));
   const leash = findLeashAddress(owner.publicKey, agent);
-  // Two demo recipients for the allowlist (fresh random addresses).
+  // Allowlisted demo recipient: RECIPIENT, or a random address.
   const shop = process.env.RECIPIENT ? new PublicKey(process.env.RECIPIENT) : Keypair.generate().publicKey;
 
   console.log("owner:", owner.publicKey.toBase58());
@@ -59,7 +58,7 @@ async function main() {
   await step("withdraw 0.01", () =>
     program.methods.withdraw(solToLamports("0.01")).accountsPartial({ owner: owner.publicKey, leash }).rpc());
 
-  // This one SHOULD fail: per-tx limit bigger than the daily limit.
+  // Expected to fail: per-tx limit above the daily limit.
   try {
     await program.methods.updateRules(solToLamports("0.01"), solToLamports("0.02"), [shop])
       .accountsPartial({ owner: owner.publicKey, leash }).rpc();

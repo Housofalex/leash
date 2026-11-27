@@ -1,9 +1,9 @@
-// GET /api/agent -> the agent's PUBLIC address and SOL balance (never the secret key).
+// GET /api/agent: the agent's public address and SOL balance (never the secret key).
 import { connection } from "next/server";
 import { aiEnabled, loadAgentKeypair, serverConnection } from "@/lib/agent.server";
 
 export async function GET() {
-  // Tell Next.js to run this on every request (it reads a file and the network).
+  // Dynamic: reads the keypair file and the network on every request.
   await connection();
   try {
     const agent = await loadAgentKeypair();

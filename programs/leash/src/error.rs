@@ -1,6 +1,5 @@
 use anchor_lang::prelude::*;
 
-// All the reasons Leash can refuse a request. Each one has a readable message.
 #[error_code]
 pub enum LeashError {
     #[msg("The leash is paused: the agent cannot pay right now")]

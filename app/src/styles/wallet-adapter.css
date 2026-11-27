@@ -1,6 +1,5 @@
-/* Copy of @solana/wallet-adapter-react-ui/styles.css (Apache-2.0), WITHOUT its first line,
-   which loaded the DM Sans font from fonts.googleapis.com. We use our own self-hosted fonts
-   instead, so visitors never contact Google. Our color overrides are in app/globals.css. */
+/* Copy of @solana/wallet-adapter-react-ui/styles.css (Apache-2.0) without its Google Fonts
+   import; fonts are self-hosted. Color overrides live in app/globals.css. */
 
 .wallet-adapter-button {
     background-color: transparent;

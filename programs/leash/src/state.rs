@@ -2,30 +2,29 @@ use anchor_lang::prelude::*;
 
 use crate::{constants::*, error::LeashError};
 
-// The Leash account: the agent's wallet + its rules. It also holds the SOL itself.
+// PDA [LEASH_SEED, owner, agent]. Holds the rules and the agent's SOL.
 #[account]
 #[derive(InitSpace)]
 pub struct Leash {
-    pub owner: Pubkey,        // the human who controls the rules and the money
-    pub agent: Pubkey,        // the AI agent's key: the only one who can call agent_pay
-    pub daily_limit: u64,     // max lamports the agent can spend per 24h window
-    pub per_tx_limit: u64,    // max lamports per single payment
-    pub spent_today: u64,     // lamports spent in the current 24h window
-    pub window_start: i64,    // when the current 24h window began (unix seconds)
-    pub paused: bool,         // owner's emergency stop switch
+    pub owner: Pubkey,
+    pub agent: Pubkey,        // sole signer of agent_pay
+    pub daily_limit: u64,     // lamports per 24h window
+    pub per_tx_limit: u64,    // lamports
+    pub spent_today: u64,     // lamports spent in the current window
+    pub window_start: i64,    // unix seconds
+    pub paused: bool,
     #[max_len(10)]
-    pub allowlist: Vec<Pubkey>, // the only addresses the agent may pay
-    pub bump: u8,             // helper number needed to re-derive this PDA address
+    pub allowlist: Vec<Pubkey>,
+    pub bump: u8,
 }
 
-// Checks shared by create_leash and update_rules.
 pub fn validate_rules(daily_limit: u64, per_tx_limit: u64, allowlist: &[Pubkey]) -> Result<()> {
     require!(allowlist.len() <= MAX_ALLOWLIST as usize, LeashError::AllowlistTooLong);
     require!(per_tx_limit <= daily_limit, LeashError::InvalidLimits);
     Ok(())
 }
 
-// How many lamports can leave the account without dropping below the rent minimum.
+// Lamports above the rent-exempt minimum.
 pub fn spendable_lamports(account: &AccountInfo) -> Result<u64> {
     let rent_min = Rent::get()?.minimum_balance(account.data_len());
     account
@@ -34,7 +33,6 @@ pub fn spendable_lamports(account: &AccountInfo) -> Result<u64> {
         .ok_or(error!(LeashError::InsufficientFunds))
 }
 
-// Event sent to the logs every time the agent pays someone.
 #[event]
 pub struct PaymentMade {
     pub leash: Pubkey,

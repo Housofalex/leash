@@ -1,9 +1,5 @@
 "use client";
-// The owner's dashboard. Layout, top to bottom:
-//   1. The leash stage (live): vault, cord, agent, + "Blocked by Leash" notice.
-//   2. The main task: ask your agent / test the leash.  Beside it: rules and money.
-//   3. Activity.
-// The blockchain logic (what each button sends) is unchanged from before the redesign.
+// Owner dashboard: leash stage, agent panel with rules and funds, activity log.
 import { AnchorProvider } from "@anchor-lang/core";
 import { useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, SystemProgram } from "@solana/web3.js";
@@ -24,15 +20,14 @@ import GuidedTour, { readTourSeen } from "./GuidedTour";
 import RulesForm, { type Rules } from "./RulesForm";
 import { Address, Button, Field, Row, Section } from "./ui";
 
-// What /api/agent tells us about the agent (public info only).
 export type AgentInfo = { address: string; balance: number; aiEnabled: boolean };
 
 export default function Dashboard() {
   const { connection } = useConnection();
   const wallet = useWallet();
-  const anchorWallet = useAnchorWallet(); // the connected wallet, in the shape Anchor needs
+  const anchorWallet = useAnchorWallet();
 
-  // Preview mode (local development only, see lib/preview.ts). Always null in production.
+  // Preview mode (dev only, see lib/preview.ts). Always null in production.
   const [preview, setPreview] = useState<PreviewData | null>(null);
   useEffect(() => { loadPreview().then(setPreview); }, []);
 
@@ -41,22 +36,20 @@ export default function Dashboard() {
   const [agentInfoReal, setAgentInfo] = useState<AgentInfo | null>(null);
   const agentInfo = preview?.agentInfo ?? agentInfoReal;
   const [agentError, setAgentError] = useState("");
-  const [agentInput, setAgentInput] = useState(""); // which agent this Leash is for
+  const [agentInput, setAgentInput] = useState("");
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
-  // The last Leash we read, tagged with its address (null state = no Leash there yet).
+  // Last Leash read, tagged with its address (null state = no Leash there).
   const [leashData, setLeashData] = useState<{ key: string; state: LeashState | null } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null); // name of the action in progress
+  const [busy, setBusy] = useState<string | null>(null); // action in progress
   const [log, setLog] = useState<LogEntry[]>([]);
   const [amount, setAmount] = useState("0.2");
   const [editingRules, setEditingRules] = useState(false);
-  const [, setPreviewTick] = useState(0); // re-draw after a preview payment
+  const [, setPreviewTick] = useState(0); // re-render after a preview payment
 
-  // What the leash shows: the last event (payment / block) and the current notice.
   const [leashEvent, setLeashEvent] = useState<LeashEvent | null>(null);
   const [lastReport, setLastReport] = useState<PayReport | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
 
-  // First visit: open the guided tour once the page has settled.
   useEffect(() => {
     const t = setTimeout(() => { if (!readTourSeen()) setTourOpen(true); }, 900);
     return () => clearTimeout(t);
@@ -68,12 +61,10 @@ export default function Dashboard() {
     </button>
   );
 
-  // Add a line to the activity list (newest on top).
   const addLog = useCallback((entry: Omit<LogEntry, "id" | "time">) => {
     setLog((old) => [{ ...entry, id: Date.now() + Math.random(), time: new Date().toLocaleTimeString() }, ...old]);
   }, []);
 
-  // 1. Ask our server for the agent's public address (once, when the page opens).
   useEffect(() => {
     fetch("/api/agent")
       .then((r) => r.json())
@@ -98,9 +89,8 @@ export default function Dashboard() {
     : !leashAddress ? null
     : leashData?.key === leashAddress.toBase58() ? leashData.state : undefined;
 
-  // 2. Read the Leash account + balances from devnet.
   const refresh = useCallback(async () => {
-    if (preview) return; // preview mode never reads the chain
+    if (preview) return;
     if (publicKey) connection.getBalance(publicKey).then(setWalletBalance).catch(() => {});
     if (!leashAddress) return;
     const key = leashAddress.toBase58();
@@ -116,20 +106,19 @@ export default function Dashboard() {
     }
   }, [connection, publicKey, leashAddress, preview]);
 
-  // Refresh now, and then every 6 seconds ("live" status).
+  // Poll every 6 s.
   useEffect(() => {
-    const first = setTimeout(refresh, 0); // read right away (from a timer, as React prefers)
+    const first = setTimeout(refresh, 0); // via a timer so setState is not called synchronously in the effect
     const timer = setInterval(refresh, 6000);
     return () => { clearTimeout(first); clearInterval(timer); };
   }, [refresh]);
 
-  // A Program object that sends transactions signed by Phantom.
   const program = useMemo(
     () => (anchorWallet ? walletProgram(new AnchorProvider(connection, anchorWallet, { commitment: "confirmed" })) : null),
     [connection, anchorWallet],
   );
 
-  // Run one owner transaction: show "busy", log the result with its explorer link, refresh.
+  // Owner transaction wrapper: busy state, activity entry with explorer link, refresh.
   async function run(label: string, send: () => Promise<string>) {
     if (process.env.NODE_ENV === "development" && preview) return addLog({ label, ok: false, detail: "Preview mode: nothing was sent." });
     setBusy(label);
@@ -146,7 +135,7 @@ export default function Dashboard() {
     }
   }
 
-  // --- The owner actions. Each one calls one instruction of the program. ---
+  // --- Owner instructions ---
   const owner = publicKey!;
 
   const createLeash = (r: Rules) =>
@@ -177,7 +166,6 @@ export default function Dashboard() {
     run("Close leash", () => program!.methods.closeLeash().accountsPartial({ owner, leash: leashAddress! }).rpc());
   };
 
-  // The agent tried to pay: log it, and play it on the leash.
   function onAgentResult(report: PayReport) {
     addLog({
       label: `Agent: ${report.label}`,
@@ -191,9 +179,7 @@ export default function Dashboard() {
     refresh();
   }
 
-  // ---------------- Screen ----------------
-
-  // A) No wallet yet: a loose leash and one clear next step.
+  // No wallet connected.
   if (!publicKey) {
     return (
       <div className="space-y-10 pt-4">
@@ -218,14 +204,13 @@ export default function Dashboard() {
     );
   }
 
-  // Numbers for the stage.
   const spent = leash ? effectiveSpent(leash) : null;
   const reset = leash ? resetTime(leash) : null;
   const cordText = leash
     ? `${lamportsToSol(spent!)} of ${lamportsToSol(leash.account.dailyLimit)} SOL spent today${reset ? ` · resets ${reset.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}`
     : leash === null ? "Not on a leash yet" : "Looking for your leash…";
 
-  // The red notice for the last block, with real numbers in plain words.
+  // Block notice with the actual limits.
   const notice = leash && lastReport?.blocked ? (
     <BlockedNotice
       reason={lastReport.blocked.name}
@@ -254,7 +239,7 @@ export default function Dashboard() {
         </p>
       )}
 
-      {/* 1. THE LEASH */}
+      {/* Leash stage */}
       <LeashStage
         mode={leash ? "live" : "none"}
         tension={leash ? tension(leash) : 0}
@@ -284,7 +269,7 @@ export default function Dashboard() {
 
       {leash === undefined && <p className="text-muted">Looking for your leash on devnet…</p>}
 
-      {/* 2a. NO LEASH YET: one clear next step */}
+      {/* No Leash yet */}
       {leash === null && (
         <section data-tour="rules" className="grid gap-10 lg:grid-cols-3">
           <div className="lg:col-span-2">
@@ -313,7 +298,7 @@ export default function Dashboard() {
         </section>
       )}
 
-      {/* 2b. LEASH EXISTS: main task on the left, rules and money on the right */}
+      {/* Leash exists: agent panel left, rules and funds right */}
       {leash && (
         <div className="grid gap-12 lg:grid-cols-3">
           <div className="lg:col-span-2">
@@ -387,7 +372,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* 3. ACTIVITY */}
+      {/* Activity */}
       <ActivityLog entries={log} />
       <div>{tourLink}</div>
       {tour}
@@ -395,7 +380,7 @@ export default function Dashboard() {
   );
 }
 
-// The app's agent: public address, fee balance, and whether the AI is on.
+// The app's agent: public address, fee balance and AI status.
 function AgentInfoBlock({ info, error }: { info: AgentInfo | null; error: string }) {
   return (
     <div>

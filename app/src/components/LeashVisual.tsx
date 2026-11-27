@@ -1,10 +1,8 @@
 "use client";
-// THE LEASH: the owner's vault on the left, the AI agent on the right, joined by a cord.
-// - The cord sags when little of today's budget is used, and pulls tight as it runs out.
-// - A payment = a brass coin travels along the cord from vault to agent.
-// - A blocked payment = the agent leans out, the cord snaps tight (red), the agent is pulled back.
-// Drawn with plain SVG. A small "spring" loop moves things smoothly. If the visitor asked
-// for reduced motion, nothing animates: the cord just jumps to its new shape.
+// 2D SVG leash: the owner's vault (left) and the agent (right), joined by a cord.
+// The cord sags with unused budget and tightens as it runs out. A payment sends a coin
+// along the cord; a block snaps the cord tight (red) and yanks the agent back.
+// Animated by a small spring loop; with reduced motion the cord jumps to its new shape.
 import { useEffect, useRef, useState } from "react";
 
 export type LeashEvent = { id: number; kind: "pay" | "block" };
@@ -52,7 +50,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
   const narrow = useIsNarrow();
   const G = narrow ? NARROW : WIDE;
 
-  // Things the animation loop changes directly (no React re-render every frame).
+  // Mutated by the animation loop directly, bypassing React renders.
   const cordRef = useRef<SVGPathElement>(null);
   const fiberRef = useRef<SVGPathElement>(null);
   const agentRef = useRef<SVGGElement>(null);
@@ -64,7 +62,6 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
   const sim = useRef({ sag: MAX_SAG, sagV: 0, sagT: MAX_SAG, off: 0, offV: 0, offT: 0, stiff: 120 });
   const restSag = mode === "loose" ? MAX_SAG + 20 : MAX_SAG - (MAX_SAG - MIN_SAG) * Math.min(1, Math.max(0, tension));
 
-  // Build the cord path for a given sag and agent offset.
   const pathFor = (sag: number, off: number) => {
     const bx = G.b - 34 + off; // the agent's collar
     const ax = G.a + 34;       // the vault's ring
@@ -73,7 +70,6 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
     return `M ${ax} ${G.y} Q ${midX} ${G.y + sag * 2} ${bx} ${G.y}`;
   };
 
-  // Apply the current physics state to the drawing.
   const paint = () => {
     const s = sim.current;
     const d = pathFor(s.sag, s.off);
@@ -82,14 +78,13 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
     agentRef.current?.setAttribute("transform", `translate(${s.off} 0)`);
   };
 
-  // When the budget changes, move the cord's resting shape.
   useEffect(() => {
     const s = sim.current;
     s.sagT = restSag;
     if (reduced) { s.sag = restSag; s.sagV = 0; paint(); }
   }, [restSag, reduced, narrow]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The animation loop: a tiny spring simulation, ~60 times per second.
+  // Damped spring simulation, stepped once per animation frame.
   useEffect(() => {
     if (reduced) { paint(); return; }
     let raf = 0;
@@ -98,7 +93,6 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
       const dt = Math.min(0.032, (now - last) / 1000);
       last = now;
       const s = sim.current;
-      // spring: accelerate toward the target, with some friction
       s.sagV += ((s.sagT - s.sag) * s.stiff - s.sagV * 9) * dt;
       s.sag += s.sagV * dt;
       s.offV += ((s.offT - s.off) * 150 - s.offV * 11) * dt;
@@ -110,7 +104,6 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
     return () => cancelAnimationFrame(raf);
   }, [reduced, narrow]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Play an event (payment or block) when a new one arrives.
   useEffect(() => {
     if (!event || mode !== "live") return;
     const s = sim.current;
@@ -120,7 +113,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
 
     if (event.kind === "pay") {
       if (reduced) return;
-      // Move the coin along the cord over 900 ms.
+      // Coin travels along the cord over 900 ms.
       const coin = coinRef.current, cord = cordRef.current;
       if (!coin || !cord) return;
       const start = performance.now();
@@ -147,7 +140,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
         later(2400, () => setSnapped(false));
       } else {
         s.offT = 26; s.sagT = MIN_SAG; s.stiff = 220;                 // 1. the agent strains outward
-        later(220, () => { s.sagT = -10; s.stiff = 900; s.offT = -30; }); // 2. snap! cord overshoots, agent yanked back
+        later(220, () => { s.sagT = -10; s.stiff = 900; s.offT = -30; }); // 2. snap: cord overshoots, agent yanked back
         later(420, () => { s.sagT = MIN_SAG; s.stiff = 300; });        // 3. settle
         later(1100, () => { s.offT = 0; });                            // 4. agent recovers
         later(1500, () => { s.sagT = restSag; s.stiff = 120; });       // 5. cord back to its budget shape
@@ -159,15 +152,15 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
 
   const showCord = mode !== "none";
   const cordColor = snapped ? "var(--color-danger)" : mode === "loose" ? "var(--color-muted)" : "var(--color-green)";
-  // A tighter cord is drawn a little thicker, so you can "feel" the strain.
+  // Stroke widens with tension.
   const width = mode === "live" ? 4 + Math.min(1, Math.max(0, tension)) * 2.5 : 3;
 
   return (
     <svg viewBox={`0 0 ${G.w} ${G.h}`} role="img" aria-label={label} className="block h-auto w-full select-none">
-      {/* Floor line, so the loose cord has something to lie near */}
+      {/* Floor line */}
       <line x1={16} x2={G.w - 16} y1={G.h - 10} y2={G.h - 10} stroke="var(--color-line)" strokeWidth={1} />
 
-      {/* THE CORD (two layers: the rope + a dashed "braid" on top) */}
+      {/* Cord: rope plus a dashed braid layer */}
       {showCord && (
         <g>
           <path ref={cordRef} d={pathFor(restSag, 0)} fill="none" stroke={cordColor} strokeWidth={width}
@@ -182,7 +175,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
         </g>
       )}
 
-      {/* THE VAULT (owner's money) */}
+      {/* Vault */}
       <g transform={`translate(${G.a} ${G.y})`}>
         <rect x={-44} y={-44} width={88} height={88} rx={12} fill="var(--color-panel)" stroke="var(--color-fg)" strokeOpacity={0.85} strokeWidth={2} />
         <rect x={-34} y={-34} width={68} height={68} rx={7} fill="none" stroke="var(--color-line)" strokeWidth={2} />
@@ -193,7 +186,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
         <circle cx={34} cy={0} r={5} fill="var(--color-night)" stroke="var(--color-green)" strokeWidth={2.5} />
       </g>
 
-      {/* THE AGENT (moves when pulled) */}
+      {/* Agent (offset when pulled) */}
       <g ref={agentRef}>
         <g transform={`translate(${G.b} ${G.y})`}>
           <g style={{ animation: bobbing ? "agent-bob 350ms ease-in-out 2" : undefined }}>

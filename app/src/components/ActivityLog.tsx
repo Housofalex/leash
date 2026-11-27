@@ -1,13 +1,12 @@
 "use client";
-// Everything that happened, newest first. A plain list: time, what, result, explorer link.
 import { Section, TxLink } from "./ui";
 
 export type LogEntry = {
   id: number;
-  label: string;        // what we tried to do, e.g. "Deposit 0.5 SOL"
-  ok: boolean;          // did it work?
+  label: string;        // e.g. "Deposit 0.5 SOL"
+  ok: boolean;
   detail?: string;      // error text or extra info
-  signature?: string;   // transaction id (for the explorer link)
+  signature?: string;
   time: string;
 };
 

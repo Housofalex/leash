@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-// next/font downloads the font files at build time and serves them from this app.
+// next/font self-hosts the font files at build time (no runtime requests to Google).
 import { Geist, Geist_Mono } from "next/font/google";
 import Providers from "@/components/Providers";
 import SiteFooter from "@/components/site/SiteFooter";

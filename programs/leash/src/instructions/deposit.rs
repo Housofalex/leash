@@ -7,7 +7,6 @@ use crate::{constants::*, error::LeashError, state::Leash};
 pub struct Deposit<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
-    // has_one = owner: the signer must be the owner saved in the leash.
     #[account(
         mut,
         seeds = [LEASH_SEED, leash.owner.as_ref(), leash.agent.as_ref()],
@@ -19,7 +18,6 @@ pub struct Deposit<'info> {
 }
 
 pub fn handle_deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
-    // Move SOL from the owner's wallet into the leash, using the System Program.
     let accounts = Transfer {
         from: ctx.accounts.owner.to_account_info(),
         to: ctx.accounts.leash.to_account_info(),

@@ -2,14 +2,11 @@ use anchor_lang::prelude::*;
 
 use crate::{constants::*, state::*};
 
-// Accounts needed to create a new leash.
 #[derive(Accounts)]
 #[instruction(agent: Pubkey)]
 pub struct CreateLeash<'info> {
-    // The owner signs and pays for the new account.
     #[account(mut)]
     pub owner: Signer<'info>,
-    // The new Leash account. Its address comes from "leash" + owner + agent.
     #[account(
         init,
         payer = owner,
@@ -28,7 +25,6 @@ pub fn handle_create_leash(
     per_tx_limit: u64,
     allowlist: Vec<Pubkey>,
 ) -> Result<()> {
-    // Refuse bad rules before saving anything.
     validate_rules(daily_limit, per_tx_limit, &allowlist)?;
 
     let leash = &mut ctx.accounts.leash;
@@ -37,7 +33,7 @@ pub fn handle_create_leash(
     leash.daily_limit = daily_limit;
     leash.per_tx_limit = per_tx_limit;
     leash.spent_today = 0;
-    leash.window_start = Clock::get()?.unix_timestamp; // the first 24h window starts now
+    leash.window_start = Clock::get()?.unix_timestamp;
     leash.paused = false;
     leash.allowlist = allowlist;
     leash.bump = ctx.bumps.leash;

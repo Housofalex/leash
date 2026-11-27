@@ -4,7 +4,6 @@ use crate::{constants::*, error::LeashError, state::*};
 
 #[derive(Accounts)]
 pub struct Withdraw<'info> {
-    // The SOL goes back to the owner, who must sign.
     #[account(mut)]
     pub owner: Signer<'info>,
     #[account(
@@ -17,11 +16,10 @@ pub struct Withdraw<'info> {
 }
 
 pub fn handle_withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
-    // Never go below the rent minimum (that would delete the account).
+    // The account must stay rent-exempt.
     let available = spendable_lamports(&ctx.accounts.leash.to_account_info())?;
     require!(amount <= available, LeashError::InsufficientFunds);
 
-    // Move lamports directly: the program owns the leash account.
     ctx.accounts.leash.sub_lamports(amount)?;
     ctx.accounts.owner.add_lamports(amount)?;
     Ok(())
