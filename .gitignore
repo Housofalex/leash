@@ -12,3 +12,4 @@ test-ledger
 id.json
 .env
 .env.*
+!.env.example
