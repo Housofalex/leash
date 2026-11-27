@@ -2,11 +2,10 @@
 // Agent side: free-text payment requests with a confirm step, plus "Test the leash"
 // actions that deliberately break each rule. Results are reported to the dashboard.
 import { Keypair, type PublicKey } from "@solana/web3.js";
-import BN from "bn.js";
 import { useState, type FormEvent } from "react";
 import { lamportsToSol, shortAddress, solToLamports, type LeashErrorInfo } from "@/lib/leash";
 import type { PaymentIntent } from "@/lib/parseRequest";
-import { effectiveSpent, spendable, type LeashState } from "./LeashStatus";
+import { paymentWarnings, remainingToday as remainingTodayOf, type LeashState } from "./LeashStatus";
 import { Button, Section, TxLink } from "./ui";
 
 export type PayResult = { ok: boolean; signature?: string; blocked?: LeashErrorInfo | null; error?: string };
@@ -83,7 +82,7 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
 
   // --- Rule tests: each attempt is expected to be rejected on-chain ---
   const perTx = leash.account.perTxLimit;
-  const remainingToday = BN.max(new BN(0), leash.account.dailyLimit.sub(effectiveSpent(leash)));
+  const remainingToday = remainingTodayOf(leash);
   const firstAllowed = leash.account.allowlist[0]?.toBase58();
   const overAmount = lamportsToSol(perTx.add(solToLamports("0.01")));
 
@@ -106,17 +105,7 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
     pay(stranger, "0.001", "Pay a stranger 0.001 SOL");
   }
 
-  // Client-side warnings only; enforcement happens on-chain.
-  const warnings: string[] = [];
-  if (intent) {
-    let amount: BN | null = null;
-    try { amount = solToLamports(intent.amountSol); } catch { /* shown by the server */ }
-    if (leash.account.paused) warnings.push("The agent is paused.");
-    if (!leash.account.allowlist.some((a) => a.toBase58() === intent.recipient)) warnings.push("This address isn't on your allowlist.");
-    if (amount && amount.gt(perTx)) warnings.push(`It's above the per-payment limit of ${lamportsToSol(perTx)} SOL.`);
-    else if (amount && amount.gt(remainingToday)) warnings.push(`Only ${lamportsToSol(remainingToday)} SOL is left for today.`);
-    else if (amount && amount.gtn(spendable(leash))) warnings.push("The leash doesn't hold enough SOL.");
-  }
+  const warnings = intent ? paymentWarnings(leash, intent.amountSol, intent.recipient) : [];
 
   return (
     <div className="space-y-10">

@@ -9,7 +9,8 @@
     "lint": "eslint",
     "sync-idl": "cp ../target/idl/leash.json src/lib/idl/leash.json && cp ../target/types/leash.ts src/lib/idl/leash.ts",
     "smoke:owner": "tsx scripts/owner-smoke-test.ts",
-    "smoke:agent": "tsx scripts/agent-smoke-test.ts"
+    "smoke:agent": "tsx scripts/agent-smoke-test.ts",
+    "test": "tsx scripts/test-leash-math.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",

@@ -59,7 +59,7 @@ export function makePreview(kind: "1" | "empty"): PreviewData {
       if (amount.gt(a.perTxLimit)) return err(6002, "OverTxLimit", "The amount is above the per-transaction limit");
       if (a.spentToday.add(amount).gt(a.dailyLimit)) return err(6003, "OverDailyLimit", "This payment would go over the daily limit");
       a.spentToday = a.spentToday.add(amount);
-      state.balance -= amount.toNumber();
+      state.balance -= Number(amount.toString());
       return { ok: true };
     },
   };
