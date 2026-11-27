@@ -67,7 +67,10 @@ The tests cover:
 
 ## Web app (`app/`)
 
-A Next.js + TypeScript + Tailwind dashboard (dark, works on phones) on top of the program.
+A Next.js + TypeScript + Tailwind app (dark, works on phones) on top of the program. The landing
+page (`/`) plays a short demo of the leash; the dashboard is at `/app`. The centerpiece is a live
+leash: your vault and the agent joined by a cord that tightens as today's budget is used, carries
+each payment, and snaps tight when a rule blocks the agent.
 
 - **Owner dashboard** (Phantom, devnet only): create a Leash, deposit/withdraw, pause/unpause,
   update rules, close, and a live status (balance, spent today, limits, allowlist). Every
@@ -86,7 +89,7 @@ A Next.js + TypeScript + Tailwind dashboard (dark, works on phones) on top of th
 cd app
 npm install
 cp .env.example .env.local   # then fill it in (see below)
-npm run dev                  # http://localhost:3000
+npm run dev                  # http://localhost:3000 (dashboard: /app)
 ```
 
 `.env.local` (never committed):
@@ -110,6 +113,13 @@ npm run smoke:agent   # through /api/agent/pay: all four "Blocked by Leash" reas
 ```
 
 After `anchor build`, run `npm run sync-idl` to copy the new IDL into the app.
+
+### Design checks
+
+In local development only, `/app?preview=1` (or `?preview=empty`) shows the dashboard with sample
+data, so it can be checked without Phantom. A production build removes this mode completely.
+`node scripts/screenshots.mjs <outDir>` takes desktop and phone screenshots with Playwright
+(needs `npx playwright install chromium` once). Fonts are self-hosted through `next/font`.
 
 ## Project layout
 
