@@ -158,7 +158,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
   }, [event?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const showCord = mode !== "none";
-  const cordColor = snapped ? "var(--color-signal)" : mode === "loose" ? "var(--color-stone)" : "var(--color-brass)";
+  const cordColor = snapped ? "var(--color-danger)" : mode === "loose" ? "var(--color-muted)" : "var(--color-green)";
   // A tighter cord is drawn a little thicker, so you can "feel" the strain.
   const width = mode === "live" ? 4 + Math.min(1, Math.max(0, tension)) * 2.5 : 3;
 
@@ -174,23 +174,23 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
             strokeLinecap="round" strokeDasharray={mode === "loose" ? "2 10" : undefined}
             style={{ transition: "stroke 200ms", animation: snapped && !reduced ? "cord-flash 300ms 3" : undefined }} />
           {mode === "live" && (
-            <path ref={fiberRef} d={pathFor(restSag, 0)} fill="none" stroke="var(--color-ink)" strokeOpacity={0.35}
+            <path ref={fiberRef} d={pathFor(restSag, 0)} fill="none" stroke="var(--color-night)" strokeOpacity={0.35}
               strokeWidth={width} strokeDasharray="2 7" strokeLinecap="butt" />
           )}
-          <circle ref={coinRef} r={7} cx={G.a} cy={G.y} fill="var(--color-brass)" stroke="var(--color-ink)" strokeWidth={2}
+          <circle ref={coinRef} r={7} cx={G.a} cy={G.y} fill="var(--color-green)" stroke="var(--color-night)" strokeWidth={2}
             style={{ opacity: 0 }} />
         </g>
       )}
 
       {/* THE VAULT (owner's money) */}
       <g transform={`translate(${G.a} ${G.y})`}>
-        <rect x={-44} y={-44} width={88} height={88} rx={12} fill="var(--color-soot)" stroke="var(--color-bone)" strokeOpacity={0.85} strokeWidth={2} />
+        <rect x={-44} y={-44} width={88} height={88} rx={12} fill="var(--color-panel)" stroke="var(--color-fg)" strokeOpacity={0.85} strokeWidth={2} />
         <rect x={-34} y={-34} width={68} height={68} rx={7} fill="none" stroke="var(--color-line)" strokeWidth={2} />
-        <circle r={14} fill="none" stroke="var(--color-bone)" strokeOpacity={0.85} strokeWidth={2} />
-        <line x1={0} y1={-14} x2={0} y2={-6} stroke="var(--color-bone)" strokeWidth={2} />
-        <circle r={3} fill="var(--color-bone)" />
+        <circle r={14} fill="none" stroke="var(--color-fg)" strokeOpacity={0.85} strokeWidth={2} />
+        <line x1={0} y1={-14} x2={0} y2={-6} stroke="var(--color-fg)" strokeWidth={2} />
+        <circle r={3} fill="var(--color-fg)" />
         {/* the ring the cord is tied to */}
-        <circle cx={34} cy={0} r={5} fill="var(--color-ink)" stroke="var(--color-brass)" strokeWidth={2.5} />
+        <circle cx={34} cy={0} r={5} fill="var(--color-night)" stroke="var(--color-green)" strokeWidth={2.5} />
       </g>
 
       {/* THE AGENT (moves when pulled) */}
@@ -198,31 +198,31 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
         <g transform={`translate(${G.b} ${G.y})`}>
           <g style={{ animation: bobbing ? "agent-bob 350ms ease-in-out 2" : undefined }}>
             {/* antenna */}
-            <line x1={0} y1={-40} x2={0} y2={-54} stroke="var(--color-bone)" strokeWidth={2} />
-            <circle cx={0} cy={-57} r={4} fill={paused || snapped ? "var(--color-signal)" : "var(--color-brass)"} />
+            <line x1={0} y1={-40} x2={0} y2={-54} stroke="var(--color-fg)" strokeWidth={2} />
+            <circle cx={0} cy={-57} r={4} fill={paused || snapped ? "var(--color-danger)" : "var(--color-green)"} />
             {/* head */}
-            <rect x={-38} y={-40} width={76} height={70} rx={22} fill="var(--color-soot)" stroke="var(--color-bone)" strokeOpacity={0.85} strokeWidth={2} />
+            <rect x={-38} y={-40} width={76} height={70} rx={22} fill="var(--color-panel)" stroke="var(--color-fg)" strokeOpacity={0.85} strokeWidth={2} />
             {/* eyes: open, closed when paused, squeezed when blocked */}
             {paused ? (
               <>
-                <line x1={-18} x2={-6} y1={-6} y2={-6} stroke="var(--color-bone)" strokeWidth={3} strokeLinecap="round" />
-                <line x1={6} x2={18} y1={-6} y2={-6} stroke="var(--color-bone)" strokeWidth={3} strokeLinecap="round" />
+                <line x1={-18} x2={-6} y1={-6} y2={-6} stroke="var(--color-fg)" strokeWidth={3} strokeLinecap="round" />
+                <line x1={6} x2={18} y1={-6} y2={-6} stroke="var(--color-fg)" strokeWidth={3} strokeLinecap="round" />
               </>
             ) : snapped ? (
               <>
-                <path d="M -19 -11 L -9 -6 L -19 -1" fill="none" stroke="var(--color-bone)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M 19 -11 L 9 -6 L 19 -1" fill="none" stroke="var(--color-bone)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M -19 -11 L -9 -6 L -19 -1" fill="none" stroke="var(--color-fg)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M 19 -11 L 9 -6 L 19 -1" fill="none" stroke="var(--color-fg)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
               </>
             ) : (
               <>
-                <circle cx={-12} cy={-6} r={5} fill="var(--color-bone)" />
-                <circle cx={12} cy={-6} r={5} fill="var(--color-bone)" />
+                <circle cx={-12} cy={-6} r={5} fill="var(--color-fg)" />
+                <circle cx={12} cy={-6} r={5} fill="var(--color-fg)" />
               </>
             )}
             {/* mouth */}
-            <line x1={-10} x2={10} y1={12} y2={12} stroke="var(--color-stone)" strokeWidth={2.5} strokeLinecap="round" />
+            <line x1={-10} x2={10} y1={12} y2={12} stroke="var(--color-muted)" strokeWidth={2.5} strokeLinecap="round" />
             {/* collar ring where the cord clips on */}
-            <circle cx={-34} cy={0} r={5} fill="var(--color-ink)" stroke={mode === "none" ? "var(--color-line)" : "var(--color-brass)"} strokeWidth={2.5} />
+            <circle cx={-34} cy={0} r={5} fill="var(--color-night)" stroke={mode === "none" ? "var(--color-line)" : "var(--color-green)"} strokeWidth={2.5} />
           </g>
         </g>
       </g>

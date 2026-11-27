@@ -1,51 +1,34 @@
 import Link from "next/link";
-import LandingDemo from "@/components/LandingDemo";
-import Wordmark from "@/components/Wordmark";
+import IntroExperience from "@/components/intro/IntroExperience";
 
-// The first screen: one sentence of story, the leash demo, one button into the app.
+const NEXT_STEPS = [
+  { href: "/product", title: "Product", text: "The problem with handing bots your keys, and how on-chain rules fix it." },
+  { href: "/how-to-use", title: "How to use", text: "Take the leash apart in 3D, then set one up in five steps." },
+  { href: "/roadmap", title: "Roadmap", text: "What works today on devnet, and what comes next." },
+];
+
 export default function Home() {
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pb-16 sm:px-6">
-      <header className="flex h-16 items-center justify-between">
-        <Wordmark />
-        <Link href="/app" className="text-sm text-stone underline underline-offset-4 hover:text-bone">Open the app</Link>
-      </header>
-
-      <section className="pt-8 sm:pt-14">
-        <h1 className="max-w-3xl font-display text-[2rem] font-extrabold leading-[1.08] tracking-tight text-bone sm:text-5xl">
-          Copy-trading bots and AI agents want access to your wallet.{" "}
-          <span className="text-brass">Leash lets them spend only within rules that Solana itself enforces.</span>
-        </h1>
-
-        <div className="mt-8 sm:mt-12">
-          <LandingDemo />
-        </div>
-
-        <div className="mt-8 flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-          <Link href="/app"
-            className="inline-flex h-12 items-center rounded-lg bg-brass px-6 text-base font-medium text-ink hover:bg-[#e6b65b]">
-            Open the app
-          </Link>
-          <span className="text-sm text-stone">Runs on Solana devnet with test SOL. Connect Phantom to try it.</span>
-        </div>
-      </section>
-
-      <section className="mt-16 border-t border-line pt-8">
-        <h2 className="font-display text-xl font-bold tracking-tight">How the leash works</h2>
-        <dl className="mt-4 grid gap-6 sm:grid-cols-3">
-          <div>
-            <dt className="font-medium text-bone">You set the rules</dt>
-            <dd className="mt-1 text-sm text-stone">A daily limit, a limit per payment, and up to 10 addresses the agent may pay.</dd>
-          </div>
-          <div>
-            <dt className="font-medium text-bone">Solana enforces them</dt>
-            <dd className="mt-1 text-sm text-stone">The money sits in a program account. Every payment is checked on-chain, so a buggy or hacked agent can&apos;t go around the rules.</dd>
-          </div>
-          <div>
-            <dt className="font-medium text-bone">You keep the off switch</dt>
-            <dd className="mt-1 text-sm text-stone">Pause the agent, change the rules, or take your SOL back at any time. Only you can.</dd>
-          </div>
-        </dl>
+    <main>
+      <IntroExperience />
+      <section className="relative mx-auto max-w-7xl px-4 py-24 sm:px-6 sm:py-32">
+        <p className="font-mono text-xs text-muted">After the intro</p>
+        <h2 className="mt-3 max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">
+          Let agents work for you. <span className="text-gradient">Keep the keys to the limits.</span>
+        </h2>
+        <ul className="mt-12 grid gap-px overflow-hidden rounded-3xl border border-line bg-line md:grid-cols-3">
+          {NEXT_STEPS.map((s) => (
+            <li key={s.href} className="bg-night">
+              <Link href={s.href} className="group flex h-full flex-col justify-between gap-10 p-7 transition-colors hover:bg-panel">
+                <div>
+                  <h3 className="text-xl font-medium">{s.title}</h3>
+                  <p className="mt-2 text-muted">{s.text}</p>
+                </div>
+                <span className="text-sm text-green transition-transform group-hover:translate-x-1">Read more →</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </section>
     </main>
   );

@@ -21,7 +21,7 @@ export type StageProps = {
 
 export default function LeashStage(p: StageProps) {
   return (
-    <div className="relative rounded-2xl border border-line bg-soot px-4 pb-5 pt-4 sm:px-8 sm:pb-7 sm:pt-6">
+    <div className="relative rounded-2xl border border-line bg-panel px-4 pb-5 pt-4 sm:px-8 sm:pb-7 sm:pt-6">
       {/* On phones the button sits above the picture; on bigger screens in the corner. */}
       {p.topRight && <div className="flex justify-end sm:absolute sm:right-6 sm:top-5">{p.topRight}</div>}
       <LeashVisual mode={p.mode} tension={p.tension} paused={p.paused} event={p.event} label={p.label} />
@@ -29,22 +29,22 @@ export default function LeashStage(p: StageProps) {
       {/* Labels under the picture: vault (left), cord (middle), agent (right). */}
       <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-3 px-[4%] sm:grid-cols-3 sm:px-[14%]">
         <div className="sm:col-start-1 sm:row-start-1">
-          <div className="text-sm text-stone">{p.vault.title}</div>
-          <div className="tabular font-mono text-lg text-bone sm:text-xl">{p.vault.value}</div>
+          <div className="text-sm text-muted">{p.vault.title}</div>
+          <div className="tabular font-mono text-lg text-fg sm:text-xl">{p.vault.value}</div>
         </div>
         <div className="col-span-2 row-start-2 text-center sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:self-end">
-          <div className="tabular font-mono text-sm text-bone">{p.cordText}</div>
+          <div className="tabular font-mono text-sm text-fg">{p.cordText}</div>
         </div>
         <div className="text-right sm:col-start-3 sm:row-start-1">
-          <div className="text-sm text-stone">{p.agent.title}</div>
-          <div className="font-mono text-lg text-bone sm:text-xl">{p.agent.value}</div>
+          <div className="text-sm text-muted">{p.agent.title}</div>
+          <div className="font-mono text-lg text-fg sm:text-xl">{p.agent.value}</div>
         </div>
       </div>
 
       {/* aria-live: screen readers announce new captions and blocks */}
       <div aria-live="polite">
         {p.notice}
-        {!p.notice && p.caption && <p className="mt-4 text-center text-sm text-stone">{p.caption}</p>}
+        {!p.notice && p.caption && <p className="mt-4 text-center text-sm text-muted">{p.caption}</p>}
       </div>
     </div>
   );
@@ -73,19 +73,19 @@ export function BlockedNotice({ reason, sentence, signature, onClose }: {
   reason: string; sentence: string; signature?: string; onClose?: () => void;
 }) {
   return (
-    <div role="alert" className="banner-drop mt-5 border-l-4 border-signal bg-signal/10 px-4 py-4 sm:px-6">
+    <div role="alert" className="banner-drop mt-5 border-l-4 border-danger bg-danger/10 px-4 py-4 sm:px-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="font-display text-2xl font-extrabold tracking-tight text-bone sm:text-3xl">Blocked by Leash</p>
-          <p className="mt-1 text-base text-bone">{sentence}</p>
-          <p className="mt-2 text-sm text-stone">
+          <p className="font-display text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">Blocked by Leash</p>
+          <p className="mt-1 text-base text-fg">{sentence}</p>
+          <p className="mt-2 text-sm text-muted">
             Solana rejected the agent&apos;s transaction, so no SOL left the leash.{" "}
             <span className="font-mono text-xs">Rule: {reason}</span>
           </p>
           {signature && <p className="mt-2 text-sm"><TxLink signature={signature} label="See the rejected transaction" /></p>}
         </div>
         {onClose && (
-          <button onClick={onClose} className="shrink-0 rounded px-2 text-sm text-stone underline underline-offset-2 hover:text-bone">
+          <button onClick={onClose} className="shrink-0 rounded px-2 text-sm text-muted underline underline-offset-2 hover:text-fg">
             Dismiss
           </button>
         )}

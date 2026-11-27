@@ -1,63 +1,89 @@
 @import "tailwindcss";
 
-/* ---- Design tokens: the 6 colors and 3 fonts of the design plan ---- */
 @theme inline {
-  --color-ink: #121110;     /* page background (warm near-black) */
-  --color-soot: #1c1a17;    /* the leash stage + inputs */
-  --color-line: #2e2b27;    /* thin dividers */
-  --color-bone: #ede8df;    /* main text */
-  --color-stone: #958e83;   /* quiet text */
-  --color-brass: #d9a441;   /* the cord, main button, focus */
-  --color-signal: #e5484d;  /* only for "blocked" */
+  --color-night: #050507;
+  --color-panel: #111016;
+  --color-line: #26242e;
+  --color-fg: #f5f5f7;
+  --color-muted: #9a98a6;
+  --color-purple: #9945ff;
+  --color-green: #14f195;
+  --color-cyan: #00d4ff;
+  --color-danger: #ff4d6a;
 
-  --font-display: var(--font-bricolage), system-ui, sans-serif;
-  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-display: var(--font-geist), system-ui, sans-serif;
+  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
 :root {
   color-scheme: dark;
+  --gradient-sol: linear-gradient(100deg, #9945ff 0%, #14f195 100%);
+}
+
+html {
+  background: var(--color-night);
 }
 
 body {
   font-family: var(--font-sans);
 }
 
-/* Visible keyboard focus on everything you can tab to. */
 :focus-visible {
-  outline: 2px solid var(--color-brass);
-  outline-offset: 2px;
+  outline: 2px solid var(--color-green);
+  outline-offset: 3px;
   border-radius: 6px;
 }
 
-/* Numbers line up (same width digits). */
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- Wallet adapter: replace its default purple with our colors ---- */
+.text-gradient {
+  background: var(--gradient-sol);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-gradient-sol {
+  background: var(--gradient-sol);
+}
+
+/* Soft purple/green glow behind hero sections. */
+.aurora {
+  background:
+    radial-gradient(60% 50% at 80% 20%, rgb(153 69 255 / 0.28), transparent 70%),
+    radial-gradient(50% 45% at 15% 85%, rgb(20 241 149 / 0.16), transparent 70%);
+}
+
+.grid-texture {
+  background-image:
+    linear-gradient(rgb(153 69 255 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(153 69 255 / 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Wallet adapter, restyled to the palette. */
 .wallet-adapter-button {
   font-family: var(--font-sans) !important;
   font-weight: 500 !important;
   font-size: 0.875rem !important;
   height: 2.5rem !important;
-  padding: 0 1rem !important;
-  border-radius: 0.5rem !important;
+  padding: 0 1.1rem !important;
+  border-radius: 999px !important;
 }
 .wallet-adapter-button-trigger {
-  background-color: var(--color-brass) !important;
-  color: var(--color-ink) !important;
-}
-.wallet-adapter-button-trigger:not([disabled]):hover {
-  background-color: #e6b65b !important;
+  background: var(--gradient-sol) !important;
+  color: var(--color-night) !important;
 }
 .wallet-adapter-button:focus-visible {
-  outline: 2px solid var(--color-bone) !important;
+  outline: 2px solid var(--color-fg) !important;
   outline-offset: 2px;
 }
 .wallet-adapter-dropdown-list,
 .wallet-adapter-modal-wrapper {
-  background: var(--color-soot) !important;
+  background: var(--color-panel) !important;
   border: 1px solid var(--color-line);
   font-family: var(--font-sans) !important;
 }
@@ -66,24 +92,22 @@ body {
   background-color: var(--color-line) !important;
 }
 .wallet-adapter-modal-title {
-  font-family: var(--font-display) !important;
-  color: var(--color-bone) !important;
+  color: var(--color-fg) !important;
 }
 .wallet-adapter-modal-button-close {
   background: var(--color-line) !important;
 }
 .wallet-adapter-modal-overlay {
-  background: rgb(18 17 16 / 0.8) !important;
+  background: rgb(5 5 7 / 0.85) !important;
 }
 
-/* ---- The leash animations (only these things move on the whole site) ---- */
 @keyframes agent-bob {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-4px); }
 }
 @keyframes cord-flash {
-  0%, 100% { stroke: var(--color-signal); }
-  50% { stroke: #ff8a8d; }
+  0%, 100% { stroke: var(--color-danger); }
+  50% { stroke: #ff9aab; }
 }
 @keyframes banner-drop {
   from { transform: translateY(-8px); opacity: 0; }
@@ -93,7 +117,23 @@ body {
   animation: banner-drop 260ms ease-out;
 }
 
-/* Reduced motion: nothing moves, state changes happen instantly. */
+@keyframes rise-in {
+  from { transform: translateY(14px); opacity: 0; filter: blur(6px); }
+  to { transform: translateY(0); opacity: 1; filter: blur(0); }
+}
+.rise-in {
+  animation: rise-in 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Page change: a gradient sweep across the screen. */
+@keyframes page-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.page-sweep {
+  animation: page-sweep 700ms cubic-bezier(0.7, 0, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -101,5 +141,6 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

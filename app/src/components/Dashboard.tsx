@@ -16,7 +16,7 @@ import {
 import { loadPreview, type PreviewData } from "@/lib/preview";
 import ActivityLog, { type LogEntry } from "./ActivityLog";
 import AgentPanel, { type PayReport } from "./AgentPanel";
-import { WalletButton } from "./Header";
+import { WalletButton } from "./site/WalletButton";
 import LeashStage, { BlockedNotice, blockSentence } from "./LeashStage";
 import { effectiveSpent, resetTime, spendable, tension, type LeashState } from "./LeashStatus";
 import type { LeashEvent } from "./LeashVisual";
@@ -191,12 +191,12 @@ export default function Dashboard() {
         />
         <section className="max-w-xl">
           <h1 className="font-display text-2xl font-bold tracking-tight">Connect your wallet to start</h1>
-          <p className="mt-2 text-stone">
-            Use Phantom set to <span className="text-bone">Devnet</span> (Settings, Developer settings, Testnet mode).
+          <p className="mt-2 text-muted">
+            Use Phantom set to <span className="text-fg">Devnet</span> (Settings, Developer settings, Testnet mode).
             You&apos;ll then set three rules for your agent.
           </p>
           <div className="mt-5"><WalletButton /></div>
-          {agentError && <p className="mt-4 text-sm text-signal">{agentError}</p>}
+          {agentError && <p className="mt-4 text-sm text-danger">{agentError}</p>}
         </section>
       </div>
     );
@@ -233,7 +233,7 @@ export default function Dashboard() {
     <div className="space-y-10 pt-4">
       {/* The NODE_ENV check lets the production build drop this notice entirely. */}
       {process.env.NODE_ENV === "development" && preview && (
-        <p className="rounded-lg border border-line px-3 py-2 text-sm text-stone">
+        <p className="rounded-lg border border-line px-3 py-2 text-sm text-muted">
           Preview mode with sample data (local development only). Nothing here is on the blockchain.
         </p>
       )}
@@ -251,7 +251,7 @@ export default function Dashboard() {
         agent={{
           title: "AI agent",
           value: leash?.account.paused
-            ? <span className="text-signal">Paused</span>
+            ? <span className="text-danger">Paused</span>
             : agentKey ? shortAddress(agentKey) : "–",
         }}
         cordText={cordText}
@@ -264,16 +264,16 @@ export default function Dashboard() {
         ) : undefined}
       />
 
-      {busy && <p className="text-center text-sm text-stone" role="status">{busy}: approve it in Phantom, then wait a few seconds for devnet.</p>}
+      {busy && <p className="text-center text-sm text-muted" role="status">{busy}: approve it in Phantom, then wait a few seconds for devnet.</p>}
 
-      {leash === undefined && <p className="text-stone">Looking for your leash on devnet…</p>}
+      {leash === undefined && <p className="text-muted">Looking for your leash on devnet…</p>}
 
       {/* 2a. NO LEASH YET: one clear next step */}
       {leash === null && (
         <section className="grid gap-10 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <h1 className="font-display text-2xl font-bold tracking-tight">Put your agent on a leash</h1>
-            <p className="mt-2 max-w-prose text-stone">
+            <p className="mt-2 max-w-prose text-muted">
               Set three rules. Solana will refuse any payment that breaks them, even if the agent is buggy or hacked.
               You can change them later.
             </p>
@@ -286,10 +286,10 @@ export default function Dashboard() {
             <AgentInfoBlock info={agentInfo} error={agentError} />
             {!preview && (
               <details>
-                <summary className="cursor-pointer text-stone underline underline-offset-2">Use a different agent</summary>
+                <summary className="cursor-pointer text-muted underline underline-offset-2">Use a different agent</summary>
                 <div className="mt-3">
                   <Field label="Agent address" value={agentInput} onChange={(e) => setAgentInput(e.target.value)} />
-                  {agentInput && !agentKey && <p className="mt-2 text-signal">That isn&apos;t a valid Solana address.</p>}
+                  {agentInput && !agentKey && <p className="mt-2 text-danger">That isn&apos;t a valid Solana address.</p>}
                 </div>
               </details>
             )}
@@ -306,7 +306,7 @@ export default function Dashboard() {
                 onResult={onAgentResult} payOverride={preview?.pay} />
             ) : (
               <Section title="Ask your agent">
-                <p className="text-sm text-stone">
+                <p className="text-sm text-muted">
                   The chat only works for this app&apos;s own agent ({agentInfo ? shortAddress(agentInfo.address) : "…"}),
                   because its key lives on this app&apos;s server.
                 </p>
@@ -316,7 +316,7 @@ export default function Dashboard() {
 
           <aside className="space-y-10">
             <Section title="Rules" action={
-              <button onClick={() => setEditingRules((e) => !e)} className="text-sm text-brass underline underline-offset-2">
+              <button onClick={() => setEditingRules((e) => !e)} className="text-sm text-green underline underline-offset-2">
                 {editingRules ? "Cancel" : "Edit"}
               </button>
             }>
@@ -331,11 +331,11 @@ export default function Dashboard() {
                   <dl>
                     <Row label="Daily limit">{lamportsToSol(leash.account.dailyLimit)} SOL</Row>
                     <Row label="Per payment">{lamportsToSol(leash.account.perTxLimit)} SOL</Row>
-                    <Row label="Status">{leash.account.paused ? <span className="text-signal">Paused</span> : "Active"}</Row>
+                    <Row label="Status">{leash.account.paused ? <span className="text-danger">Paused</span> : "Active"}</Row>
                   </dl>
-                  <h3 className="mt-5 text-sm text-stone">May pay ({leash.account.allowlist.length} of 10)</h3>
+                  <h3 className="mt-5 text-sm text-muted">May pay ({leash.account.allowlist.length} of 10)</h3>
                   {leash.account.allowlist.length === 0 ? (
-                    <p className="mt-1 text-sm text-bone">Nobody yet. Add addresses with Edit, or the agent can&apos;t pay anyone.</p>
+                    <p className="mt-1 text-sm text-fg">Nobody yet. Add addresses with Edit, or the agent can&apos;t pay anyone.</p>
                   ) : (
                     <ul className="mt-2 space-y-1.5">
                       {leash.account.allowlist.map((a) => <li key={a.toBase58()}><Address value={a.toBase58()} short /></li>)}
@@ -351,19 +351,19 @@ export default function Dashboard() {
                 <Button onClick={deposit} disabled={busy !== null} className="flex-1">Deposit</Button>
                 <Button variant="quiet" onClick={withdraw} disabled={busy !== null} className="flex-1">Withdraw</Button>
               </div>
-              <p className="mt-3 text-xs text-stone">
+              <p className="mt-3 text-xs text-muted">
                 Your wallet: {preview ? "sample" : walletBalance === null ? "…" : `${lamportsToSol(walletBalance)} SOL`}.
                 The leash keeps {lamportsToSol(leash.rentMin)} SOL as Solana rent.
               </p>
             </Section>
 
-            <section className="space-y-2 border-t border-line pt-6 text-sm text-stone">
+            <section className="space-y-2 border-t border-line pt-6 text-sm text-muted">
               <p>
                 Leash account{" "}
                 <a href={explorerAddress(leash.address.toBase58())} target="_blank" rel="noreferrer"
-                  className="font-mono text-xs text-brass underline underline-offset-2">{shortAddress(leash.address)} ↗</a>
+                  className="font-mono text-xs text-green underline underline-offset-2">{shortAddress(leash.address)} ↗</a>
               </p>
-              <button onClick={closeLeash} disabled={busy !== null} className="underline underline-offset-2 hover:text-signal">
+              <button onClick={closeLeash} disabled={busy !== null} className="underline underline-offset-2 hover:text-danger">
                 Close the leash and get all SOL back
               </button>
             </section>
@@ -381,11 +381,11 @@ export default function Dashboard() {
 function AgentInfoBlock({ info, error }: { info: AgentInfo | null; error: string }) {
   return (
     <div>
-      <h2 className="font-medium text-bone">Your agent</h2>
-      {error && <p className="mt-1 text-signal">{error}</p>}
-      {!info && !error && <p className="mt-1 text-stone">Loading…</p>}
+      <h2 className="font-medium text-fg">Your agent</h2>
+      {error && <p className="mt-1 text-danger">{error}</p>}
+      {!info && !error && <p className="mt-1 text-muted">Loading…</p>}
       {info && (
-        <div className="mt-1 space-y-1 text-stone">
+        <div className="mt-1 space-y-1 text-muted">
           <Address value={info.address} />
           <p>Its key stays on this app&apos;s server. It has {lamportsToSol(info.balance)} SOL for network fees.</p>
           <p>{info.aiEnabled ? "Claude reads its requests." : "AI is off, so a simple reader reads its requests."}</p>

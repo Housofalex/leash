@@ -131,12 +131,12 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
           : "A simple reader finds the amount and address (add an Anthropic key to use Claude). Nothing is paid until you confirm."}>
         <div className="space-y-3">
           {chat.length === 0 && (
-            <p className="text-sm text-stone">
-              Try something like <span className="font-mono text-bone">pay 0.01 SOL to {firstAllowed ? shortAddress(firstAllowed) : "<address>"} for hosting</span>
+            <p className="text-sm text-muted">
+              Try something like <span className="font-mono text-fg">pay 0.01 SOL to {firstAllowed ? shortAddress(firstAllowed) : "<address>"} for hosting</span>
               {firstAllowed && (
                 <>
                   {" "}
-                  <button className="text-brass underline underline-offset-2"
+                  <button className="text-green underline underline-offset-2"
                     onClick={() => setText(`pay 0.01 SOL to ${firstAllowed} for hosting`)}>Use this example</button>
                 </>
               )}
@@ -146,20 +146,20 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
         </div>
 
         {intent && (
-          <div className="mt-4 rounded-lg border border-brass/50 p-4">
+          <div className="mt-4 rounded-lg border border-green/50 p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="font-medium text-bone">Confirm this payment?</p>
-              <span className="text-xs text-stone">{intent.source === "ai" ? "Read by Claude" : "Read by the simple reader"}</span>
+              <p className="font-medium text-fg">Confirm this payment?</p>
+              <span className="text-xs text-muted">{intent.source === "ai" ? "Read by Claude" : "Read by the simple reader"}</span>
             </div>
-            <p className="mt-2 text-sm text-bone">{intent.explanation}</p>
+            <p className="mt-2 text-sm text-fg">{intent.explanation}</p>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-stone">Amount</dt><dd className="tabular font-mono">{intent.amountSol} SOL</dd>
-              <dt className="text-stone">To</dt><dd className="break-all font-mono text-xs leading-5">{intent.recipient}</dd>
-              {intent.purpose && (<><dt className="text-stone">For</dt><dd>{intent.purpose}</dd></>)}
+              <dt className="text-muted">Amount</dt><dd className="tabular font-mono">{intent.amountSol} SOL</dd>
+              <dt className="text-muted">To</dt><dd className="break-all font-mono text-xs leading-5">{intent.recipient}</dd>
+              {intent.purpose && (<><dt className="text-muted">For</dt><dd>{intent.purpose}</dd></>)}
             </dl>
-            {intent.note && <p className="mt-2 text-xs text-stone">{intent.note}</p>}
+            {intent.note && <p className="mt-2 text-xs text-muted">{intent.note}</p>}
             {warnings.length > 0 && (
-              <ul className="mt-3 space-y-1 text-sm text-brass">
+              <ul className="mt-3 space-y-1 text-sm text-green">
                 {warnings.map((w) => <li key={w}>{w} Leash will probably block this.</li>)}
               </ul>
             )}
@@ -173,10 +173,10 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
         <form onSubmit={ask} className="mt-4 flex gap-2">
           <label htmlFor="agent-request" className="sr-only">Your request to the agent</label>
           <input id="agent-request" value={text} onChange={(e) => setText(e.target.value)} placeholder="pay 0.05 SOL to <address> for hosting"
-            className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-soot px-3 text-sm text-bone placeholder:text-stone/60 focus:border-brass focus:outline-none" />
+            className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 text-sm text-fg placeholder:text-muted/60 focus:border-green focus:outline-none" />
           <Button type="submit" disabled={busy !== null || !text.trim()} className="h-11">Ask</Button>
         </form>
-        {busy && <p className="mt-2 text-sm text-stone" role="status">{busy}</p>}
+        {busy && <p className="mt-2 text-sm text-muted" role="status">{busy}</p>}
       </Section>
 
       <Section title="Test the leash" intro="Make the agent try to break a rule. Solana refuses, and the leash shows you why.">
@@ -187,16 +187,16 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
             Go over today&apos;s limit
           </Button>
         </div>
-        <ul className="mt-3 space-y-1 text-sm text-stone">
-          <li><span className="text-bone">Try to overspend</span> sends {overAmount} SOL, just over the {lamportsToSol(perTx)} SOL per-payment limit.</li>
-          <li><span className="text-bone">Pay a stranger</span> sends 0.001 SOL to an address that isn&apos;t on your allowlist.</li>
+        <ul className="mt-3 space-y-1 text-sm text-muted">
+          <li><span className="text-fg">Try to overspend</span> sends {overAmount} SOL, just over the {lamportsToSol(perTx)} SOL per-payment limit.</li>
+          <li><span className="text-fg">Pay a stranger</span> sends 0.001 SOL to an address that isn&apos;t on your allowlist.</li>
           <li>
-            <span className="text-bone">Go over today&apos;s limit</span>{" "}
+            <span className="text-fg">Go over today&apos;s limit</span>{" "}
             {firstAllowed && remainingToday.gte(perTx)
               ? `unlocks when less than ${lamportsToSol(perTx)} SOL is left today (${lamportsToSol(remainingToday)} SOL now).`
               : "sends a full-size payment when there isn't enough left today."}
           </li>
-          <li>To see <span className="text-bone">Paused</span>, pause the agent above the leash, then try any payment.</li>
+          <li>To see <span className="text-fg">Paused</span>, pause the agent above the leash, then try any payment.</li>
         </ul>
       </Section>
     </div>
@@ -206,18 +206,18 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
 // One line in the chat (plain, no bubbles).
 function ChatLine({ item }: { item: ChatItem }) {
   if (item.kind === "you") {
-    return <p className="text-sm text-bone"><span className="text-stone">You: </span>{item.text}</p>;
+    return <p className="text-sm text-fg"><span className="text-muted">You: </span>{item.text}</p>;
   }
   if (item.kind === "agent") {
-    return <p className="text-sm text-bone"><span className="text-stone">Agent: </span>{item.text}</p>;
+    return <p className="text-sm text-fg"><span className="text-muted">Agent: </span>{item.text}</p>;
   }
   const { result } = item;
-  const tone = result.ok ? "text-brass" : "text-signal";
+  const tone = result.ok ? "text-green" : "text-danger";
   const word = result.ok ? "Paid" : result.blocked ? `Blocked by Leash (${result.blocked.name})` : `Failed: ${result.error}`;
   return (
     <p className="text-sm">
       <span className={`font-medium ${tone}`}>{word}</span>
-      <span className="text-stone"> · {item.label}</span>
+      <span className="text-muted"> · {item.label}</span>
       {result.signature && <> · <TxLink signature={result.signature} /></>}
     </p>
   );

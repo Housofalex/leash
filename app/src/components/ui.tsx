@@ -12,10 +12,10 @@ export function Section({ title, action, intro, children, className = "" }: {
   return (
     <section className={`border-t border-line pt-6 ${className}`}>
       <div className="flex items-baseline justify-between gap-4">
-        <h2 className="font-display text-xl font-bold tracking-tight text-bone">{title}</h2>
+        <h2 className="font-display text-xl font-bold tracking-tight text-fg">{title}</h2>
         {action}
       </div>
-      {intro && <p className="mt-1 max-w-prose text-sm text-stone">{intro}</p>}
+      {intro && <p className="mt-1 max-w-prose text-sm text-muted">{intro}</p>}
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -26,9 +26,9 @@ export function Button({ variant = "primary", className = "", ...props }: Button
   variant?: "primary" | "quiet" | "danger";
 }) {
   const colors = {
-    primary: "bg-brass text-ink hover:bg-[#e6b65b]",
-    quiet: "border border-line text-bone hover:border-stone",
-    danger: "border border-signal/60 text-bone hover:border-signal hover:bg-signal/10",
+    primary: "bg-green text-night hover:bg-[#e6b65b]",
+    quiet: "border border-line text-fg hover:border-muted",
+    danger: "border border-danger/60 text-fg hover:border-danger hover:bg-danger/10",
   }[variant];
   return (
     <button
@@ -43,13 +43,13 @@ export function Button({ variant = "primary", className = "", ...props }: Button
 export function Field({ label, hint, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   return (
     <label className="block">
-      <span className="text-sm text-stone">{label}</span>
+      <span className="text-sm text-muted">{label}</span>
       <input
         {...props}
-        className="mt-1 block h-11 w-full rounded-lg border border-line bg-soot px-3 font-mono text-sm text-bone
-          placeholder:text-stone/60 focus:border-brass focus:outline-none"
+        className="mt-1 block h-11 w-full rounded-lg border border-line bg-panel px-3 font-mono text-sm text-fg
+          placeholder:text-muted/60 focus:border-green focus:outline-none"
       />
-      {hint && <span className="mt-1 block text-xs text-stone">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
   );
 }
@@ -58,8 +58,8 @@ export function Field({ label, hint, ...props }: InputHTMLAttributes<HTMLInputEl
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-line/60 py-2.5 last:border-0">
-      <dt className="text-sm text-stone">{label}</dt>
-      <dd className="tabular text-right font-mono text-sm text-bone">{children}</dd>
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="tabular text-right font-mono text-sm text-fg">{children}</dd>
     </div>
   );
 }
@@ -68,7 +68,7 @@ export function Row({ label, children }: { label: string; children: ReactNode })
 export function TxLink({ signature, label }: { signature: string; label?: string }) {
   return (
     <a href={explorerTx(signature)} target="_blank" rel="noreferrer"
-      className="font-mono text-xs text-brass underline decoration-brass/40 underline-offset-2 hover:decoration-brass">
+      className="font-mono text-xs text-green underline decoration-green/40 underline-offset-2 hover:decoration-green">
       {label ?? shortAddress(signature)} ↗
     </a>
   );
@@ -78,10 +78,10 @@ export function TxLink({ signature, label }: { signature: string; label?: string
 export function Address({ value, short = false }: { value: string; short?: boolean }) {
   return (
     <span className="inline-flex max-w-full items-center gap-2">
-      <span className="truncate font-mono text-xs text-bone" title={value}>{short ? shortAddress(value) : value}</span>
+      <span className="truncate font-mono text-xs text-fg" title={value}>{short ? shortAddress(value) : value}</span>
       <button type="button" onClick={() => navigator.clipboard?.writeText(value)}
         aria-label="Copy address"
-        className="shrink-0 rounded px-1.5 text-xs text-stone underline underline-offset-2 hover:text-bone">
+        className="shrink-0 rounded px-1.5 text-xs text-muted underline underline-offset-2 hover:text-fg">
         copy
       </button>
     </span>
