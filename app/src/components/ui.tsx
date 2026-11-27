@@ -21,21 +21,13 @@ export function Section({ title, action, intro, children, className = "" }: {
   );
 }
 
-// Old name kept so nothing breaks: a Card is now just a Section.
-export function Card({ title, subtitle, children, className = "" }: {
-  title?: string; subtitle?: string; children: ReactNode; className?: string;
-}) {
-  return <Section title={title ?? ""} intro={subtitle} className={className}>{children}</Section>;
-}
-
 // A button. primary = brass (one main action per area), quiet = outline.
 export function Button({ variant = "primary", className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "quiet" | "secondary" | "danger";
+  variant?: "primary" | "quiet" | "danger";
 }) {
   const colors = {
     primary: "bg-brass text-ink hover:bg-[#e6b65b]",
     quiet: "border border-line text-bone hover:border-stone",
-    secondary: "border border-line text-bone hover:border-stone",
     danger: "border border-signal/60 text-bone hover:border-signal hover:bg-signal/10",
   }[variant];
   return (
@@ -70,11 +62,6 @@ export function Row({ label, children }: { label: string; children: ReactNode })
       <dd className="tabular text-right font-mono text-sm text-bone">{children}</dd>
     </div>
   );
-}
-
-// Old name kept: a small stat (label + value).
-export function Stat({ label, value }: { label: string; value: ReactNode; tone?: string }) {
-  return <Row label={label}>{value}</Row>;
 }
 
 // "View on explorer" link for a transaction.

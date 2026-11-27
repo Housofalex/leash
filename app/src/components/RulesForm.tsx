@@ -45,25 +45,25 @@ export default function RulesForm({ initialDaily, initialPerTx, initialAllowlist
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Daily limit (SOL)" inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value)}
-          hint="Max the agent can spend per 24 hours" required />
-        <Field label="Per-transaction limit (SOL)" inputMode="decimal" value={perTx} onChange={(e) => setPerTx(e.target.value)}
-          hint="Max for one single payment" required />
+        <Field label="Daily limit in SOL" inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value)}
+          hint="The most the agent can spend in 24 hours." required />
+        <Field label="Limit per payment in SOL" inputMode="decimal" value={perTx} onChange={(e) => setPerTx(e.target.value)}
+          hint="The most for one single payment." required />
       </div>
       <label className="block">
-        <span className="text-xs font-medium uppercase tracking-wide text-zinc-400">
-          Allowlist: who the agent may pay ({count}/{MAX_ALLOWLIST})
+        <span className="text-sm text-stone">
+          Who the agent may pay ({count} of {MAX_ALLOWLIST})
         </span>
         <textarea value={allowText} onChange={(e) => setAllowText(e.target.value)} rows={4}
           placeholder={"One Solana address per line"}
-          className="mt-1 block w-full rounded-xl border border-zinc-700 bg-zinc-950 p-3 font-mono text-xs text-zinc-100
-            placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none" />
-        <span className="mt-1 block text-xs text-zinc-500">
-          Tip: a brand-new (empty) address must receive at least ~0.001 SOL the first time (Solana rent rule).
+          className="mt-1 block w-full rounded-lg border border-line bg-soot p-3 font-mono text-xs leading-5 text-bone
+            placeholder:text-stone/60 focus:border-brass focus:outline-none" />
+        <span className="mt-1 block text-xs text-stone">
+          One address per line. A brand-new, empty address needs at least about 0.001 SOL the first time (a Solana rent rule).
         </span>
       </label>
-      {error && <p className="rounded-xl bg-rose-500/10 p-3 text-sm text-rose-300">{error}</p>}
-      <Button type="submit" disabled={busy} className="w-full sm:w-auto">{busy ? "Waiting for wallet…" : submitLabel}</Button>
+      {error && <p role="alert" className="border-l-4 border-signal bg-signal/10 px-3 py-2 text-sm text-bone">{error}</p>}
+      <Button type="submit" disabled={busy} className="w-full sm:w-auto">{busy ? "Waiting for your wallet…" : submitLabel}</Button>
     </form>
   );
 }

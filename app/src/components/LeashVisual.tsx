@@ -18,8 +18,8 @@ type Props = {
 };
 
 // Drawing sizes (SVG units). Phones get a narrower canvas so the vault and agent stay big.
-const WIDE = { w: 720, h: 200, a: 150, b: 570, y: 76 };
-const NARROW = { w: 360, h: 196, a: 66, b: 294, y: 76 };
+const WIDE = { w: 720, h: 176, a: 150, b: 570, y: 70 };
+const NARROW = { w: 360, h: 176, a: 66, b: 294, y: 70 };
 const MAX_SAG = 70; // how far the cord hangs when completely loose
 const MIN_SAG = 3;  // nearly straight when the budget is used up
 
@@ -62,7 +62,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
 
   // Physics state: current sag and agent offset, their speeds, and their targets.
   const sim = useRef({ sag: MAX_SAG, sagV: 0, sagT: MAX_SAG, off: 0, offV: 0, offT: 0, stiff: 120 });
-  const restSag = mode === "loose" ? MAX_SAG + 22 : MAX_SAG - (MAX_SAG - MIN_SAG) * Math.min(1, Math.max(0, tension));
+  const restSag = mode === "loose" ? MAX_SAG + 20 : MAX_SAG - (MAX_SAG - MIN_SAG) * Math.min(1, Math.max(0, tension));
 
   // Build the cord path for a given sag and agent offset.
   const pathFor = (sag: number, off: number) => {
@@ -165,7 +165,7 @@ export default function LeashVisual({ mode, tension, paused = false, event, labe
   return (
     <svg viewBox={`0 0 ${G.w} ${G.h}`} role="img" aria-label={label} className="block h-auto w-full select-none">
       {/* Floor line, so the loose cord has something to lie near */}
-      <line x1={16} x2={G.w - 16} y1={G.h - 18} y2={G.h - 18} stroke="var(--color-line)" strokeWidth={1} />
+      <line x1={16} x2={G.w - 16} y1={G.h - 10} y2={G.h - 10} stroke="var(--color-line)" strokeWidth={1} />
 
       {/* THE CORD (two layers: the rope + a dashed "braid" on top) */}
       {showCord && (

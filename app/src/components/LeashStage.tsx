@@ -21,8 +21,9 @@ export type StageProps = {
 
 export default function LeashStage(p: StageProps) {
   return (
-    <div className="rounded-2xl border border-line bg-soot px-4 pb-5 pt-4 sm:px-8 sm:pb-7 sm:pt-6">
-      {p.topRight && <div className="flex justify-end">{p.topRight}</div>}
+    <div className="relative rounded-2xl border border-line bg-soot px-4 pb-5 pt-4 sm:px-8 sm:pb-7 sm:pt-6">
+      {/* On phones the button sits above the picture; on bigger screens in the corner. */}
+      {p.topRight && <div className="flex justify-end sm:absolute sm:right-6 sm:top-5">{p.topRight}</div>}
       <LeashVisual mode={p.mode} tension={p.tension} paused={p.paused} event={p.event} label={p.label} />
 
       {/* Labels under the picture: vault (left), cord (middle), agent (right). */}
