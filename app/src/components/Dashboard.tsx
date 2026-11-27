@@ -66,14 +66,15 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/agent")
+    fetch("/api/agents")
       .then((r) => r.json())
       .then((data) => {
         if (data.error) return setAgentError(data.error);
-        setAgentInfo(data);
-        setAgentInput((current) => current || data.address);
+        const first = data.agents[0];
+        setAgentInfo({ address: first.address, balance: first.balance, aiEnabled: data.aiEnabled });
+        setAgentInput((current) => current || first.address);
       })
-      .catch(() => setAgentError("Couldn't reach the app's server (/api/agent)."));
+      .catch(() => setAgentError("Couldn't reach the app's server."));
   }, []);
 
   const agentText = preview ? preview.agentInfo.address : agentInput;
@@ -303,8 +304,8 @@ export default function Dashboard() {
         <div className="grid gap-12 lg:grid-cols-3">
           <div className="lg:col-span-2">
             {isOwnAgent ? (
-              <AgentPanel owner={publicKey} leash={leash} aiEnabled={agentInfo!.aiEnabled}
-                onResult={onAgentResult} payOverride={preview?.pay} />
+              <AgentPanel agent={agentKey!} leash={leash} aiEnabled={agentInfo!.aiEnabled}
+                onResult={onAgentResult} payOverride={preview?.pay} understandOverride={preview?.understand} />
             ) : (
               <Section title="Ask your agent">
                 <p className="text-sm text-muted">

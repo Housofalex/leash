@@ -3,10 +3,11 @@
 // actions that deliberately break each rule. Results are reported to the dashboard.
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import { useState, type FormEvent } from "react";
-import { lamportsToSol, shortAddress, solToLamports, type LeashErrorInfo } from "@/lib/leash";
+import { friendlyError, lamportsToSol, shortAddress, solToLamports, type LeashErrorInfo } from "@/lib/leash";
 import type { PaymentIntent } from "@/lib/parseRequest";
 import { paymentWarnings, remainingToday as remainingTodayOf, type LeashState } from "./LeashStatus";
 import { Button, Section, TxLink } from "./ui";
+import { useOwnerSession } from "./useOwnerSession";
 
 export type PayResult = { ok: boolean; signature?: string; blocked?: LeashErrorInfo | null; error?: string };
 export type PayReport = PayResult & { label: string; amountSol: string; recipient: string };
@@ -16,11 +17,13 @@ type ChatItem =
   | { kind: "agent"; text: string }
   | { kind: "result"; label: string; result: PayResult };
 
-export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverride }: {
-  owner: PublicKey; leash: LeashState; aiEnabled: boolean;
+export default function AgentPanel({ agent, leash, aiEnabled, onResult, payOverride, understandOverride }: {
+  agent: PublicKey; leash: LeashState; aiEnabled: boolean;
   onResult: (report: PayReport) => void;
   payOverride?: (recipient: string, amountSol: string) => Promise<PayResult>; // preview mode only
+  understandOverride?: (text: string) => Promise<unknown>; // preview mode only
 }) {
+  const { authFetch } = useOwnerSession();
   const [text, setText] = useState("");
   const [chat, setChat] = useState<ChatItem[]>([]);
   const [intent, setIntent] = useState<PaymentIntent | null>(null); // awaiting confirmation
@@ -37,14 +40,15 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
     setIntent(null);
     setBusy("Reading your request…");
     try {
-      const res = await fetch("/api/agent/understand", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: message }),
-      });
-      const data = await res.json();
+      const data = understandOverride
+        ? ((await understandOverride(message)) as Record<string, unknown>)
+        : await (await authFetch("/api/agent/understand", {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: message }),
+        })).json();
       if (data.error) say({ kind: "agent", text: data.error });
       else setIntent(data as PaymentIntent);
-    } catch {
-      say({ kind: "agent", text: "I couldn't reach the server." });
+    } catch (err) {
+      say({ kind: "agent", text: friendlyError(err) });
     } finally {
       setBusy(null);
     }
@@ -57,16 +61,16 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
       if (payOverride) {
         result = await payOverride(recipient, amountSol);
       } else {
-        const res = await fetch("/api/agent/pay", {
+        const res = await authFetch("/api/agent/pay", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ owner: owner.toBase58(), recipient, amountSol }),
+          body: JSON.stringify({ agent: agent.toBase58(), recipient, amountSol }),
         });
         result = await res.json();
       }
       say({ kind: "result", label, result });
       onResult({ ...result, label, amountSol, recipient });
-    } catch {
-      say({ kind: "agent", text: "I couldn't reach the server." });
+    } catch (err) {
+      say({ kind: "agent", text: friendlyError(err) });
     } finally {
       setBusy(null);
     }

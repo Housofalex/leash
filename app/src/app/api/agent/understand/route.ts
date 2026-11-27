@@ -1,4 +1,4 @@
-// POST /api/agent/understand  { text }
+// POST /api/agent/understand  { text }   (Authorization: Bearer <session>)
 // Parses a free-text request into a payment intent for the owner to confirm.
 // Uses Claude when ANTHROPIC_API_KEY is set, otherwise the regex parser. Never pays.
 import Anthropic from "@anthropic-ai/sdk";
@@ -7,6 +7,7 @@ import { z } from "zod";
 import { aiEnabled } from "@/lib/agent.server";
 import { isAddress, solToLamports } from "@/lib/leash";
 import { parseWithoutAI, type PaymentIntent } from "@/lib/parseRequest";
+import { clientIp, consumeAiBudget, jsonError, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 
 const MODEL = "claude-haiku-4-5";
 
@@ -28,11 +29,22 @@ The human types a request. Extract the payment they want:
 Set is_payment_request to false if the message is not asking to send SOL.`;
 
 export async function POST(request: Request) {
-  const { text } = (await request.json().catch(() => ({}))) as { text?: string };
-  if (!text?.trim()) return Response.json({ error: "Type a request first." }, { status: 400 });
-  if (text.length > 2000) return Response.json({ error: "That message is too long." }, { status: 400 });
+  const limited = rateLimit(`ai:ip:${clientIp(request)}`, 10, 60_000);
+  if (limited) return limited;
+  const owner = sessionOwner(request);
+  if (!owner) return jsonError(401, "Sign in with your wallet first.");
+
+  const body = await readJson<{ text?: unknown }>(request);
+  const text = typeof body?.text === "string" ? body.text : "";
+  if (!text.trim()) return jsonError(400, "Type a request first.");
+  if (text.length > 2000) return jsonError(400, "That message is too long.");
 
   if (!aiEnabled()) return Response.json(parseWithoutAI(text));
+  // Hard daily caps on Anthropic calls (global and per wallet); past them, use the parser.
+  if (!consumeAiBudget(owner)) {
+    const fallback = parseWithoutAI(text);
+    return Response.json("error" in fallback ? fallback : { ...fallback, note: "AI not used: today's AI limit is reached." });
+  }
 
   try {
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -73,7 +85,7 @@ export async function POST(request: Request) {
     if (err instanceof Anthropic.AuthenticationError) reason = "the Anthropic API key was rejected";
     else if (err instanceof Anthropic.RateLimitError) reason = "the AI is rate-limited right now";
     else if (err instanceof Anthropic.APIError) reason = `AI error ${err.status ?? ""}`.trim();
-    else if (err instanceof Error) reason = err.message;
+    else reason = "unexpected error";
     console.error("AI step failed, using fallback:", reason);
     const fallback = parseWithoutAI(text);
     return Response.json("error" in fallback ? fallback : { ...fallback, note: `AI not used: ${reason}` });

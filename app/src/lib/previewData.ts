@@ -3,6 +3,7 @@ import { Keypair, type PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import type { LeashState } from "@/components/LeashStatus";
 import { findLeashAddress, solToLamports, type LeashErrorInfo } from "./leash";
+import { parseWithoutAI } from "./parseRequest";
 
 export type PreviewPayResult = { ok: boolean; signature?: string; blocked?: LeashErrorInfo | null; error?: string };
 
@@ -18,6 +19,7 @@ export type PreviewData = {
   leash: LeashState | null;
   // Simulates agent_pay's rules locally.
   pay: (recipient: string, amountSol: string) => Promise<PreviewPayResult>;
+  understand: (text: string) => Promise<unknown>;
 };
 
 const demoKey = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(n)).publicKey;
@@ -50,6 +52,7 @@ export function makePreview(kind: "1" | "empty"): PreviewData {
     owner,
     agentInfo: { address: agent.toBase58(), balance: 99_950_000, aiEnabled: false },
     leash: kind === "empty" ? null : state,
+    understand: async (text) => parseWithoutAI(text),
     pay: async (recipient, amountSol) => {
       await new Promise((r) => setTimeout(r, 700));
       const a = state.account;
