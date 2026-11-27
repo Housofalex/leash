@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // Hide the small Next.js badge that dev mode shows in the corner.
+  devIndicators: false,
   partialPrefetching: true,
   turbopack: {
     // Anchor's browser code mentions Node's "fs" module (only used on servers).
