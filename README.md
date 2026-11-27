@@ -65,6 +65,52 @@ The tests cover:
 - the agent cannot withdraw
 - the 24h reset (still blocked 1 second before 24h, allowed at exactly 24h)
 
+## Web app (`app/`)
+
+A Next.js + TypeScript + Tailwind dashboard (dark, works on phones) on top of the program.
+
+- **Owner dashboard** (Phantom, devnet only): create a Leash, deposit/withdraw, pause/unpause,
+  update rules, close, and a live status (balance, spent today, limits, allowlist). Every
+  transaction links to the devnet explorer.
+- **Agent panel:** type a request like `pay 0.05 SOL to <address> for hosting`. The agent reads it
+  (with Claude `claude-haiku-4-5` if `ANTHROPIC_API_KEY` is set, otherwise a simple text reader),
+  explains it, and pays only after you confirm. The server signs `agent_pay` with the agent's key;
+  the key never reaches the browser.
+- **Demo:** "Try to overspend" makes the agent break a rule. The program rejects the transaction
+  on-chain and the app shows **Blocked by Leash** with the reason (`OverTxLimit`,
+  `OverDailyLimit`, `RecipientNotAllowed`, `Paused`) and the rejected transaction on the explorer.
+
+### Run it
+
+```bash
+cd app
+npm install
+cp .env.example .env.local   # then fill it in (see below)
+npm run dev                  # http://localhost:3000
+```
+
+`.env.local` (never committed):
+
+| Variable | What |
+|---|---|
+| `AGENT_KEYPAIR_PATH` | Full path to the agent's keypair file, kept **outside** the repo. Create one with `solana-keygen new -o ~/.config/leash/agent-keypair.json` and send it ~0.1 devnet SOL for fees. |
+| `ANTHROPIC_API_KEY` | Optional. Turns on the AI step. |
+| `NEXT_PUBLIC_RPC_URL` | Optional devnet RPC URL. |
+
+In Phantom, switch to **Devnet** (Settings → Developer Settings → Testnet Mode → Solana Devnet).
+
+### Devnet smoke tests
+
+With the app running, these test the same calls the app makes, on devnet, using your Solana CLI
+wallet as the owner:
+
+```bash
+npm run smoke:owner   # create, deposit, update, pause, unpause, withdraw, bad rules refused
+npm run smoke:agent   # through /api/agent/pay: all four "Blocked by Leash" reasons
+```
+
+After `anchor build`, run `npm run sync-idl` to copy the new IDL into the app.
+
 ## Project layout
 
 ```
@@ -76,6 +122,11 @@ programs/leash/src/
   instructions/       # one file per instruction
 programs/leash/tests/
   test_leash.rs       # LiteSVM tests
+app/                  # Next.js web app
+  src/app/api/agent/  # server routes: agent info, AI reader, agent_pay signer
+  src/components/     # dashboard, agent panel, forms
+  src/lib/            # program helpers + IDL copy
+  scripts/            # devnet smoke tests
 ```
 
 Built for the Dev3pack Solana hackathon.
