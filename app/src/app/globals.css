@@ -1,29 +1,105 @@
 @import "tailwindcss";
 
-/* Fonts loaded in layout.tsx */
+/* ---- Design tokens: the 6 colors and 3 fonts of the design plan ---- */
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-ink: #121110;     /* page background (warm near-black) */
+  --color-soot: #1c1a17;    /* the leash stage + inputs */
+  --color-line: #2e2b27;    /* thin dividers */
+  --color-bone: #ede8df;    /* main text */
+  --color-stone: #958e83;   /* quiet text */
+  --color-brass: #d9a441;   /* the cord, main button, focus */
+  --color-signal: #e5484d;  /* only for "blocked" */
+
+  --font-display: var(--font-bricolage), system-ui, sans-serif;
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 }
 
-/* Always dark: the app has one (dark) design. */
 :root {
   color-scheme: dark;
 }
 
 body {
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
-  /* soft glow at the top of the page */
-  background-image: radial-gradient(ellipse 80% 40% at 50% -10%, rgb(16 185 129 / 0.12), transparent);
-  background-attachment: fixed;
+  font-family: var(--font-sans);
 }
 
-/* Make the wallet button match our design. */
-.wallet-adapter-button-trigger {
-  background-color: rgb(16 185 129) !important;
-  color: rgb(2 6 23) !important;
-  border-radius: 0.75rem !important;
-  height: 2.5rem !important;
+/* Visible keyboard focus on everything you can tab to. */
+:focus-visible {
+  outline: 2px solid var(--color-brass);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Numbers line up (same width digits). */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Wallet adapter: replace its default purple with our colors ---- */
+.wallet-adapter-button {
+  font-family: var(--font-sans) !important;
+  font-weight: 500 !important;
   font-size: 0.875rem !important;
+  height: 2.5rem !important;
   padding: 0 1rem !important;
+  border-radius: 0.5rem !important;
+}
+.wallet-adapter-button-trigger {
+  background-color: var(--color-brass) !important;
+  color: var(--color-ink) !important;
+}
+.wallet-adapter-button-trigger:not([disabled]):hover {
+  background-color: #e6b65b !important;
+}
+.wallet-adapter-button:focus-visible {
+  outline: 2px solid var(--color-bone) !important;
+  outline-offset: 2px;
+}
+.wallet-adapter-dropdown-list,
+.wallet-adapter-modal-wrapper {
+  background: var(--color-soot) !important;
+  border: 1px solid var(--color-line);
+  font-family: var(--font-sans) !important;
+}
+.wallet-adapter-dropdown-list-item:not([disabled]):hover,
+.wallet-adapter-modal-list .wallet-adapter-button:not([disabled]):hover {
+  background-color: var(--color-line) !important;
+}
+.wallet-adapter-modal-title {
+  font-family: var(--font-display) !important;
+  color: var(--color-bone) !important;
+}
+.wallet-adapter-modal-button-close {
+  background: var(--color-line) !important;
+}
+.wallet-adapter-modal-overlay {
+  background: rgb(18 17 16 / 0.8) !important;
+}
+
+/* ---- The leash animations (only these things move on the whole site) ---- */
+@keyframes agent-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes cord-flash {
+  0%, 100% { stroke: var(--color-signal); }
+  50% { stroke: #ff8a8d; }
+}
+@keyframes banner-drop {
+  from { transform: translateY(-8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.banner-drop {
+  animation: banner-drop 260ms ease-out;
+}
+
+/* Reduced motion: nothing moves, state changes happen instantly. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

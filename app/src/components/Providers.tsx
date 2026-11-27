@@ -6,8 +6,8 @@ import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { useMemo, type ReactNode } from "react";
 import { RPC_URL } from "@/lib/leash";
 
-// The wallet adapter's default styles for the "Select wallet" popup.
-import "@solana/wallet-adapter-react-ui/styles.css";
+// The wallet adapter styles for the "Select wallet" popup (local copy, no Google fonts).
+import "@/styles/wallet-adapter.css";
 
 export default function Providers({ children }: { children: ReactNode }) {
   // Only Phantom is offered. (useMemo = create it once, not on every render.)
