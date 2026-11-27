@@ -98,7 +98,7 @@ export default function LeashScene(props: LeashSceneProps) {
     tokens: [] as { start: number }[],
     camPos: new Vector3(...shot.pos), camLook: new Vector3(...shot.look),
     attach: attached, rules: rules, checker: checker, drift: drift, alarm: alarm,
-    clock: 0, snapAt: -1, checkerPulse: 0,
+    clock: 0, snapAt: -1, snapped: false, checkerPulse: 0,
   });
 
 
@@ -113,6 +113,7 @@ export default function LeashScene(props: LeashSceneProps) {
       s.tokens.push({ start: s.clock });
     } else {
       s.snapAt = s.clock;
+      s.snapped = false;
       if (reduced) s.red = 1;
     }
   }, [event?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -151,8 +152,9 @@ export default function LeashScene(props: LeashSceneProps) {
       if (reduced) {
         if (t > 1.8) { s.red = 0; s.snapAt = -1; }
       } else {
+        // Each phase fires once on the first frame past its time, so slow frame rates can't skip it.
         if (t < 0.32) { s.lunge = 1.1; s.lengthTarget = restLength(1) * 0.98; }
-        else if (t < 0.36) { s.lunge = 0; s.length = homeDist * 0.86; s.lengthTarget = homeDist * 0.86; s.shake = 1; s.red = 1; }
+        else if (!s.snapped) { s.snapped = true; s.lunge = 0; s.length = homeDist * 0.86; s.lengthTarget = homeDist * 0.86; s.shake = 1; s.red = 1; }
         else if (t > 1.5) { s.lengthTarget = restLength(tension); }
         if (t > 2.4) s.snapAt = -1;
       }
@@ -368,9 +370,11 @@ export default function LeashScene(props: LeashSceneProps) {
 
 type MatRef<T> = React.RefObject<T | null>;
 
-export function Vault({ doorMat, x = VAULT_X, ringRef }: { doorMat: MatRef<MeshPhysicalMaterial>; x?: number; ringRef?: MatRef<Mesh> }) {
+export function Vault({ doorMat, x = VAULT_X, ringRef, ring = true, turn = VAULT_TURN }: {
+  doorMat: MatRef<MeshPhysicalMaterial>; x?: number; ringRef?: MatRef<Mesh>; ring?: boolean; turn?: number;
+}) {
   return (
-    <group position={[x, 0, 0]} rotation={[0, VAULT_TURN, 0]}>
+    <group position={[x, 0, 0]} rotation={[0, turn, 0]}>
       <RoundedBox args={[1.45, 1.45, 1.1]} radius={0.16} smoothness={4}>
         <meshPhysicalMaterial color="#2b2638" metalness={0.65} roughness={0.32} clearcoat={1} />
       </RoundedBox>
@@ -385,7 +389,7 @@ export function Vault({ doorMat, x = VAULT_X, ringRef }: { doorMat: MatRef<MeshP
         <boxGeometry args={[0.03, 0.12, 0.02]} />
         <meshBasicMaterial color="#14f195" toneMapped={false} />
       </mesh>
-      <mesh ref={ringRef} position={[0.78, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
+      <mesh ref={ringRef} visible={ring} position={[0.78, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
         <torusGeometry args={[0.12, 0.04, 14, 36]} />
         <meshPhysicalMaterial color="#d7d3e8" metalness={1} roughness={0.2} />
       </mesh>
@@ -393,12 +397,13 @@ export function Vault({ doorMat, x = VAULT_X, ringRef }: { doorMat: MatRef<MeshP
   );
 }
 
-export function Agent({ eyeMats, tipMat, paused, ringRef }: {
-  eyeMats: React.RefObject<(MeshBasicMaterial | null)[]>; tipMat: MatRef<MeshBasicMaterial>; paused: boolean; ringRef?: MatRef<Mesh>;
+export function Agent({ eyeMats, tipMat, paused, ringRef, collar = true, turn = AGENT_TURN }: {
+  eyeMats: React.RefObject<(MeshBasicMaterial | null)[]>; tipMat: MatRef<MeshBasicMaterial>; paused: boolean;
+  ringRef?: MatRef<Mesh>; collar?: boolean; turn?: number;
 }) {
   const eye = useMemo(() => new SphereGeometry(0.085, 20, 20), []);
   return (
-    <group rotation={[0, AGENT_TURN, 0]}>
+    <group rotation={[0, turn, 0]}>
       <RoundedBox args={[1.2, 1.05, 1.0]} radius={0.3} smoothness={4}>
         <meshPhysicalMaterial color="#2a2538" metalness={0.5} roughness={0.3} clearcoat={1} />
       </RoundedBox>
@@ -420,7 +425,7 @@ export function Agent({ eyeMats, tipMat, paused, ringRef }: {
         <sphereGeometry args={[0.07, 16, 16]} />
         <meshBasicMaterial ref={tipMat} color="#9945ff" toneMapped={false} />
       </mesh>
-      <mesh ref={ringRef} position={[-0.66, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
+      <mesh ref={ringRef} visible={collar} position={[-0.66, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
         <torusGeometry args={[0.12, 0.04, 14, 36]} />
         <meshPhysicalMaterial color="#d7d3e8" metalness={1} roughness={0.2} />
       </mesh>
@@ -429,7 +434,7 @@ export function Agent({ eyeMats, tipMat, paused, ringRef }: {
 }
 
 /** Metal sleeve and cap that hides the rope end inside a ring. Local +Y points along the rope. */
-function RopeClip({ ref }: { ref: React.Ref<Group> }) {
+export function RopeClip({ ref }: { ref: React.Ref<Group> }) {
   return (
     <group ref={ref} visible={false}>
       <mesh position={[0, 0.07, 0]}>

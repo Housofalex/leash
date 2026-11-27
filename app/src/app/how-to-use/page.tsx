@@ -13,6 +13,13 @@ const STEPS = [
   { title: "Try to break the rules", text: "Press Try to overspend. Solana rejects the payment and the leash snaps tight. Pause, withdraw or change rules at any time." },
 ];
 
+const MULTI = [
+  { title: "Add an agent", text: "Press Add agent and give it a name. Choose a new app-managed agent (this app creates and keeps its key) or paste the address of an agent that runs elsewhere." },
+  { title: "Give it a leash", text: "Select the agent, set its own daily limit, per-payment limit and allowlist, and deposit SOL for it. App-managed agents also need a little SOL for network fees." },
+  { title: "Check who is who", text: "The color and name are on everything: its rope, its label in 3D, the tabs, its rules, its money and its activity. Rename an agent any time." },
+  { title: "Stop everyone at once", text: "Pause all agents stops every active agent with one wallet approval. Unpause them one by one when you are ready." },
+];
+
 export default function HowToUsePage() {
   return (
     <main>
@@ -34,6 +41,22 @@ export default function HowToUsePage() {
           ))}
         </ol>
         <Link href="/app" className="mt-10 inline-flex h-12 items-center rounded-full bg-gradient-sol px-7 font-medium text-night">Open the app</Link>
+      </section>
+      <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6">
+        <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Several agents</h2>
+        <p className="mt-3 max-w-2xl text-muted">
+          Each agent gets its own leash: its own rules, its own SOL and its own pause switch. In the app they all hang
+          from your vault on separate ropes, each in its own color.
+        </p>
+        <ol className="mt-10 grid gap-px overflow-hidden rounded-3xl border border-line bg-line md:grid-cols-4">
+          {MULTI.map((s, i) => (
+            <li key={s.title} className="bg-night p-6">
+              <span className="text-gradient font-mono text-sm">{String(i + 1).padStart(2, "0")}</span>
+              <h3 className="mt-3 font-medium">{s.title}</h3>
+              <p className="mt-2 text-sm text-muted">{s.text}</p>
+            </li>
+          ))}
+        </ol>
       </section>
     </main>
   );

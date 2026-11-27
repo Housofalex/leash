@@ -62,6 +62,18 @@ dev-only preview mode is removed from production builds.
 | 12 | Info | Program | No events for owner actions (rules, pause, withdraw), only for payments | Open: nice to have |
 | 13 | Info | Secrets | Full git history scanned for keys, tokens and `.env`/keypair files: none found | OK |
 
+### Multiple agents (follow-up review)
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 14 | High (prevented) | App-managed agents must not be usable by other wallets | Each key is stored with its creator; the pay route only loads keys the session's wallet may use (tested: another wallet gets 403) |
+| 15 | Medium (prevented) | Unbounded agent creation could fill the disk | Sign-in required, max 8 per wallet and 50 per server, rate limited |
+| 16 | Low (prevented) | Agent addresses used in file paths | Addresses are parsed as Solana public keys first (no path characters); tested with `../` input |
+| 17 | Low | Agent names and colors live in localStorage and could be edited by the user | Display data only, validated on load (address, name length, hex color); rules and balances always come from the chain |
+| 18 | Info | "Pause all" signs one transaction per agent in a single wallet approval | Each transaction is built in the browser from the program IDL; the wallet shows them before signing |
+
+`npm run test:security` repeats these checks against a running server.
+
 ## Known limits
 
 - Devnet only, not audited, upgradeable program (see #6 and #7).

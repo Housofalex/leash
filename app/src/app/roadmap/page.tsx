@@ -8,9 +8,10 @@ const ITEMS: { title: string; text: string; status: "done" | "next" | "later" }[
   { status: "done", title: "Owner dashboard", text: "Create a leash, deposit, withdraw, pause, change rules, with explorer links for every transaction." },
   { status: "done", title: "Agent with AI request reading", text: "Plain-language payment requests, explained before you confirm. The agent key stays on the server." },
   { status: "done", title: "Blocked by Leash demo", text: "Rule breaks are rejected on-chain and shown with the exact reason." },
+  { status: "done", title: "Multiple agents per owner", text: "One vault, one rope per agent: each agent has its own name, color, rules, budget and pause, plus a pause-all switch." },
+  { status: "done", title: "Wallet sign-in for the agent API", text: "Only the leash owner can trigger their agents; rate limits and a daily AI budget protect the server." },
   { status: "next", title: "Security audit and mainnet", text: "An external review of the program before it handles real money." },
   { status: "next", title: "SPL tokens like USDC", text: "Limits and payments in stablecoins, not only SOL." },
-  { status: "later", title: "Multiple agents per owner", text: "One place to manage several agents, each with its own leash." },
   { status: "later", title: "Voice control", text: "Ask the agent to pay, pause it or check spending by voice." },
   { status: "later", title: "Mobile app", text: "Approve, pause and watch your agents from your phone." },
 ];

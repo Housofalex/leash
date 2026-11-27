@@ -30,10 +30,12 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const limited = rateLimit(`agents:create:ip:${clientIp(request)}`, 5, 60 * 60_000);
+  const limited = rateLimit(`agents:create:ip:${clientIp(request)}`, 30, 60 * 60_000);
   if (limited) return limited;
   const owner = sessionOwner(request);
   if (!owner) return jsonError(401, "Sign in with your wallet first.");
+  const walletLimited = rateLimit(`agents:create:owner:${owner.toBase58()}`, 5, 60 * 60_000);
+  if (walletLimited) return walletLimited;
   try {
     const result = await createManagedAgent(owner);
     if ("error" in result) return jsonError(409, result.error);

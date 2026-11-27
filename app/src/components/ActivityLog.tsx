@@ -8,11 +8,14 @@ export type LogEntry = {
   detail?: string;      // error text or extra info
   signature?: string;
   time: string;
+  agent?: string;       // agent address the entry belongs to
+  agentName?: string;
+  agentColor?: string;
 };
 
-export default function ActivityLog({ entries }: { entries: LogEntry[] }) {
+export default function ActivityLog({ entries, title = "Activity" }: { entries: LogEntry[]; title?: string }) {
   return (
-    <Section title="Activity" intro="Every transaction links to the devnet explorer.">
+    <Section title={title} intro="Every transaction links to the devnet explorer.">
       {entries.length === 0 ? (
         <p className="text-sm text-muted">Payments, blocks and rule changes will show up here.</p>
       ) : (
@@ -23,6 +26,11 @@ export default function ActivityLog({ entries }: { entries: LogEntry[] }) {
               <li key={e.id} className="grid grid-cols-[4.5rem_1fr] gap-x-3 py-3 text-sm sm:grid-cols-[5.5rem_1fr_auto] sm:items-baseline">
                 <span className="tabular font-mono text-xs text-muted">{e.time}</span>
                 <div className="min-w-0">
+                  {e.agentName && (
+                    <span className="mr-2 inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs text-fg">
+                      <span className="h-2 w-2 rounded-full" style={{ background: e.agentColor }} />{e.agentName}
+                    </span>
+                  )}
                   <span className="text-fg">{e.label}</span>{" "}
                   <span className={e.ok ? "text-green" : "text-danger"}>
                     {e.ok ? "done" : blocked ? "blocked" : "failed"}

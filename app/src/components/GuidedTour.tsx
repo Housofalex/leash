@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const STORAGE_KEY = "leash-tour-seen-v1";
+const STORAGE_KEY = "leash-tour-seen-v2";
 
 const STEPS = [
   { target: "wallet", title: "Connect Phantom", text: "Use Phantom set to Solana Devnet. The app never sees your keys; Phantom signs each owner action." },
-  { target: "leash", title: "This is your agent's leash", text: "Your vault on the left, the agent on the right. The rope tightens as today's budget is used up." },
-  { target: "rules", title: "Your rules", text: "A daily limit, a limit per payment and who the agent may pay. Change them any time; only you can." },
+  { target: "leash", title: "One vault, one rope per agent", text: "Each agent hangs on its own rope in its own color. A rope tightens as that agent's daily budget is used, and snaps on its own when that agent breaks a rule." },
+  { target: "agents", title: "Pick an agent", text: "Every agent has a name and a color. The panel below always shows the selected agent's rules, money, pause button and activity, under its name." },
+  { target: "agent-actions", title: "Add agents, stop them all", text: "Add an agent: a new key kept by this app, or an external agent's address. Pause all agents stops every rope with one wallet approval." },
+  { target: "rules", title: "Rules per agent", text: "Each agent has its own daily limit, limit per payment and allowlist. Change them any time; only you can." },
   { target: "ask", title: "Ask your agent to pay", text: "Type a request in plain words. The agent explains it, and nothing is paid until you confirm." },
   { target: "test", title: "Try to overspend", text: "Make the agent break a rule and watch Solana refuse. The leash snaps tight and shows the reason." },
 ];

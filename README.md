@@ -29,6 +29,8 @@ Leash separates **holding** money from **spending** it:
 - The program validates every payment **on-chain** before any lamports move. If a rule fails, the
   whole transaction fails.
 - Only the owner can deposit, withdraw, pause, change rules or close the vault.
+- One owner can run **several agents**: each gets its own leash (PDA per owner and agent) with its
+  own rules, budget and pause switch, plus a "pause all" action.
 
 ## How it works
 
@@ -83,8 +85,11 @@ emits a `PaymentMade` event for auditing.
   because the program owns the account.
 - **Web app** (`app/`): Next.js site with a 3D scroll-driven intro, product pages and the owner
   dashboard. Owner actions are signed in Phantom and sent through the Anchor client.
-- **Agent** (`app/src/app/api/agent/`): server-side routes. The agent keypair is loaded from a path
-  outside the repository and never reaches the browser. A natural-language request is turned into a
+- **Agent** (`app/src/app/api/`): server-side routes. Agent keypairs (a shared default agent and
+  app-managed agents bound to the wallet that created them) are stored outside the repository and
+  never reach the browser. Every route that acts requires a wallet sign-in: the owner signs a
+  one-time message, the server issues a short-lived session, and payments always use the session's
+  wallet as the leash owner. A natural-language request is turned into a
   structured payment intent by Claude (Anthropic API) with schema-validated output; the server then
   checks that the recipient address appears verbatim in the request. The owner confirms before the
   agent signs. Without an API key, a deterministic parser is used instead.
@@ -148,6 +153,9 @@ solana transfer <AGENT_ADDRESS> 0.1 --allow-unfunded-recipient --url devnet
 |---|---|---|
 | `AGENT_KEYPAIR_PATH` | yes | Absolute path to the agent keypair file |
 | `ANTHROPIC_API_KEY` | no | Enables the Claude request reader; without it a simple parser is used |
+| `SESSION_SECRET` | yes (production) | Random secret for wallet sessions, e.g. `openssl rand -hex 32` |
+| `AGENT_KEYS_DIR` | no | Folder for app-managed agent keys (default `~/.config/leash/agents`) |
+| `ANTHROPIC_DAILY_LIMIT`, `ANTHROPIC_DAILY_LIMIT_PER_WALLET` | no | Hard daily caps on AI calls (default 200 and 40) |
 | `NEXT_PUBLIC_RPC_URL` | no | Custom devnet RPC endpoint |
 
 After `anchor build`, run `npm run sync-idl` to copy the new IDL into the app.
@@ -157,11 +165,14 @@ After `anchor build`, run `npm run sync-idl` to copy the new IDL into the app.
 With the dev server running (uses the Solana CLI wallet as owner):
 
 ```bash
-npm run smoke:owner   # create, deposit, update, pause, unpause, withdraw, invalid rules rejected
-npm run smoke:agent   # through /api/agent/pay: RecipientNotAllowed, OverTxLimit, Paused, OverDailyLimit
+npm run smoke:owner     # create, deposit, update, pause, unpause, withdraw, invalid rules rejected
+npm run smoke:agent     # signed-in /api/agent/pay: RecipientNotAllowed, OverTxLimit, Paused, OverDailyLimit
+npm run smoke:multi     # a second, app-managed agent with its own leash, rules and pause
+npm run test:security   # sign-in, replay, forged tokens, agent ownership, input validation, key file permissions
 ```
 
-`npm run build` type-checks and builds the app; `npm run lint` runs ESLint.
+`npm test` checks the dashboard's leash math with realistic balances, `npm run build` type-checks
+and builds the app, and `npm run lint` runs ESLint (including a guard against unsafe bn.js calls).
 
 ## Project layout
 
@@ -192,11 +203,17 @@ Tracks entered: _to be added_ <!-- list the tracks -->
 - [x] Agent with natural-language payment requests and owner confirmation
 - [x] On-chain rejection demo ("Blocked by Leash")
 - [x] 3D product site with guided intro
+- [x] Multiple agents per owner, each with its own rules, budget and pause, plus pause all
+- [x] Wallet sign-in, rate limits and AI budget caps for the agent API
 - [ ] Security audit and mainnet deployment
 - [ ] SPL token support (USDC and other stablecoins)
-- [ ] Multiple agents per owner
 - [ ] Voice control
 - [ ] Mobile app
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for the threat model, what is protected, the review results and
+known limits. Devnet only; not audited.
 
 ## License
 

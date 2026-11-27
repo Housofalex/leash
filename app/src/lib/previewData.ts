@@ -2,6 +2,7 @@
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import type { LeashState } from "@/components/LeashStatus";
+import type { AgentEntry } from "./agentRegistry";
 import { findLeashAddress, solToLamports, type LeashErrorInfo } from "./leash";
 import { parseWithoutAI } from "./parseRequest";
 
@@ -15,46 +16,72 @@ export type PreviewData = {
   marker: string;
   kind: "1" | "empty";
   owner: PublicKey;
-  agentInfo: { address: string; balance: number; aiEnabled: boolean };
-  leash: LeashState | null;
+  aiEnabled: boolean;
+  serverAgents: { address: string; balance: number; kind: "default" | "managed" }[];
+  registry: AgentEntry[];
+  leashes: LeashState[];
   // Simulates agent_pay's rules locally.
-  pay: (recipient: string, amountSol: string) => Promise<PreviewPayResult>;
+  pay: (agent: string, recipient: string, amountSol: string) => Promise<PreviewPayResult>;
   understand: (text: string) => Promise<unknown>;
 };
 
 const demoKey = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(n)).publicKey;
+const RENT = 1_670_000;
 
 export function makePreview(kind: "1" | "empty"): PreviewData {
   const owner = demoKey(1);
-  const agent = demoKey(2);
   const now = Math.floor(Date.now() / 1000);
-  const state: LeashState = {
+  const shop = demoKey(3);
+
+  const mk = (agent: PublicKey, o: { daily: string; perTx: string; spent: string; balance: number; paused?: boolean }): LeashState => ({
     address: findLeashAddress(owner, agent),
     account: {
       owner, agent,
-      dailyLimit: solToLamports("0.1"),
-      perTxLimit: solToLamports("0.04"),
-      spentToday: solToLamports("0.06"),
+      dailyLimit: solToLamports(o.daily),
+      perTxLimit: solToLamports(o.perTx),
+      spentToday: solToLamports(o.spent),
       windowStart: new BN(now - 5 * 3600),
-      paused: false,
-      allowlist: [demoKey(3), demoKey(4)],
+      paused: o.paused ?? false,
+      allowlist: [shop, demoKey(4)],
       bump: 255,
     },
-    balance: 420_000_000 + 1_670_000,
-    rentMin: 1_670_000,
+    balance: o.balance + RENT,
+    rentMin: RENT,
     now,
-  };
+  });
+
+  const research = demoKey(2), trading = demoKey(5), hosting = demoKey(6);
+  const leashes = kind === "empty" ? [] : [
+    mk(research, { daily: "0.1", perTx: "0.04", spent: "0.06", balance: 420_000_000 }),
+    mk(trading, { daily: "0.5", perTx: "0.2", spent: "0.1", balance: 300_000_000, paused: true }),
+    mk(hosting, { daily: "0.05", perTx: "0.02", spent: "0.005", balance: 80_000_000 }),
+  ];
+  const registry: AgentEntry[] = kind === "empty"
+    ? [{ address: research.toBase58(), name: "Agent 1", color: "#14f195", kind: "default" }]
+    : [
+      { address: research.toBase58(), name: "Research bot", color: "#14f195", kind: "default" },
+      { address: trading.toBase58(), name: "Trading bot", color: "#ffb547", kind: "managed" },
+      { address: hosting.toBase58(), name: "Hosting payer", color: "#00d4ff", kind: "external" },
+    ];
+
   const err = (code: number, name: string, msg: string) => ({ ok: false, blocked: { code, name, msg }, error: msg });
 
   return {
     marker: PREVIEW_MARKER,
     kind,
     owner,
-    agentInfo: { address: agent.toBase58(), balance: 99_950_000, aiEnabled: false },
-    leash: kind === "empty" ? null : state,
+    aiEnabled: false,
+    serverAgents: [
+      { address: research.toBase58(), balance: 99_950_000, kind: "default" },
+      { address: trading.toBase58(), balance: 4_000_000, kind: "managed" },
+    ],
+    registry,
+    leashes,
     understand: async (text) => parseWithoutAI(text),
-    pay: async (recipient, amountSol) => {
+    pay: async (agent, recipient, amountSol) => {
       await new Promise((r) => setTimeout(r, 700));
+      const state = leashes.find((l) => l.account.agent.toBase58() === agent);
+      if (!state) return { ok: false, error: "No leash" };
       const a = state.account;
       const amount = solToLamports(amountSol);
       if (a.paused) return err(6000, "Paused", "The leash is paused");

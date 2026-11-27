@@ -1,59 +1,299 @@
 "use client";
-// Owner dashboard: leash stage, agent panel with rules and funds, activity log.
+// Owner dashboard for several agents: one vault with a rope per agent, an agent switcher,
+// and a detail panel (rules, money, pause, chat, activity) for the selected agent.
 import { AnchorProvider } from "@anchor-lang/core";
 import { useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey, SystemProgram } from "@solana/web3.js";
-import BN from "bn.js";
+import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { addEntry, cleanName, loadRegistry, saveRegistry, type AgentEntry, type AgentKind } from "@/lib/agentRegistry";
 import {
-  explorerAddress, findLeashAddress, friendlyError, isAddress, lamportsToSol, readOnlyProgram, shortAddress,
-  solToLamports, walletProgram,
+  findLeashAddress, friendlyError, lamportsToSol, PROGRAM_ID, readOnlyProgram, solToLamports, walletProgram,
 } from "@/lib/leash";
 import { loadPreview, type PreviewData } from "@/lib/preview";
 import ActivityLog, { type LogEntry } from "./ActivityLog";
-import AgentPanel, { type PayReport } from "./AgentPanel";
-import { WalletButton } from "./site/WalletButton";
-import LeashStage, { BlockedNotice, blockSentence } from "./LeashStage";
-import { effectiveSpent, resetTime, spendable, tension, type LeashState } from "./LeashStatus";
-import type { LeashEvent } from "./LeashVisual";
+import AddAgentDialog, { type NewAgent } from "./AddAgentDialog";
+import AgentDetail, { type AgentView } from "./AgentDetail";
+import type { PayReport } from "./AgentPanel";
+import AgentsStage from "./AgentsStage";
 import GuidedTour, { readTourSeen } from "./GuidedTour";
-import RulesForm, { type Rules } from "./RulesForm";
-import { Address, Button, Field, Row, Section } from "./ui";
+import LeashStage from "./LeashStage";
+import { effectiveSpent, tension, type LeashState } from "./LeashStatus";
+import type { LeashEvent } from "./LeashVisual";
+import type { Rules } from "./RulesForm";
+import { WalletButton } from "./site/WalletButton";
+import { Button } from "./ui";
+import { useOwnerSession } from "./useOwnerSession";
 
-export type AgentInfo = { address: string; balance: number; aiEnabled: boolean };
+type ServerAgent = { address: string; balance: number; kind: "default" | "managed" };
+const FEE_TOP_UP = "0.05";
 
 export default function Dashboard() {
   const { connection } = useConnection();
   const wallet = useWallet();
   const anchorWallet = useAnchorWallet();
+  const { authFetch, hasSession } = useOwnerSession();
 
   // Preview mode (dev only, see lib/preview.ts). Always null in production.
   const [preview, setPreview] = useState<PreviewData | null>(null);
   useEffect(() => { loadPreview().then(setPreview); }, []);
-
   const publicKey = preview?.owner ?? wallet.publicKey;
+  const ownerKey = publicKey?.toBase58() ?? "";
 
-  const [agentInfoReal, setAgentInfo] = useState<AgentInfo | null>(null);
-  const agentInfo = preview?.agentInfo ?? agentInfoReal;
-  const [agentError, setAgentError] = useState("");
-  const [agentInput, setAgentInput] = useState("");
-  const [walletBalance, setWalletBalance] = useState<number | null>(null);
-  // Last Leash read, tagged with its address (null state = no Leash there).
-  const [leashData, setLeashData] = useState<{ key: string; state: LeashState | null } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null); // action in progress
+  const [serverAgents, setServerAgents] = useState<ServerAgent[]>([]);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [serverError, setServerError] = useState("");
+  const [registry, setRegistry] = useState<AgentEntry[]>([]);
+  const [leashes, setLeashes] = useState<LeashState[] | null>(null);
+  const [fees, setFees] = useState<Record<string, number>>({});
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
-  const [amount, setAmount] = useState("0.2");
-  const [editingRules, setEditingRules] = useState(false);
-  const [, setPreviewTick] = useState(0); // re-render after a preview payment
-
-  const [leashEvent, setLeashEvent] = useState<LeashEvent | null>(null);
-  const [lastReport, setLastReport] = useState<PayReport | null>(null);
+  const [events, setEvents] = useState<Record<string, LeashEvent>>({});
+  const [reports, setReports] = useState<Record<string, PayReport | null>>({});
+  const [addOpen, setAddOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [, setPreviewTick] = useState(0);
 
   useEffect(() => {
     const t = setTimeout(() => { if (!readTourSeen()) setTourOpen(true); }, 900);
     return () => clearTimeout(t);
   }, []);
+
+  // Names and colors for this wallet.
+  useEffect(() => {
+    if (!ownerKey) return;
+    const t = setTimeout(() => setRegistry(preview ? preview.registry : loadRegistry(ownerKey)), 0);
+    return () => clearTimeout(t);
+  }, [ownerKey, preview]);
+
+  const updateRegistry = useCallback((fn: (r: AgentEntry[]) => AgentEntry[]) => {
+    setRegistry((old) => {
+      const next = fn(old);
+      if (ownerKey && !preview && next !== old) saveRegistry(ownerKey, next);
+      return next;
+    });
+  }, [ownerKey, preview]);
+
+  // Agents this server holds keys for (the shared default, plus managed ones when signed in).
+  const loadServerAgents = useCallback(async () => {
+    if (preview) {
+      setServerAgents(preview.serverAgents);
+      setAiEnabled(preview.aiEnabled);
+      return;
+    }
+    try {
+      const res = hasSession() ? await authFetch("/api/agents") : await fetch("/api/agents");
+      const data = await res.json();
+      if (!res.ok) return setServerError(data.error ?? "Couldn't load agents.");
+      setServerAgents(data.agents);
+      setAiEnabled(data.aiEnabled);
+    } catch {
+      setServerError("Couldn't reach the app's server.");
+    }
+  }, [preview, authFetch, hasSession]);
+
+  useEffect(() => {
+    const t = setTimeout(loadServerAgents, 0);
+    return () => clearTimeout(t);
+  }, [loadServerAgents, ownerKey]);
+
+  // Every leash this wallet owns, straight from the chain (owner is the first field).
+  const refresh = useCallback(async () => {
+    if (preview) { setLeashes([...preview.leashes]); return; }
+    if (!publicKey) return;
+    try {
+      const program = readOnlyProgram(connection);
+      const accounts = await connection.getProgramAccounts(PROGRAM_ID, {
+        filters: [{ memcmp: { offset: 8, bytes: publicKey.toBase58() } }],
+      });
+      const now = Math.floor(Date.now() / 1000);
+      const rentMin = accounts.length ? await connection.getMinimumBalanceForRentExemption(accounts[0].account.data.length) : 0;
+      const states: LeashState[] = accounts.map(({ pubkey, account }) => ({
+        address: pubkey,
+        account: program.coder.accounts.decode("leash", account.data),
+        balance: account.lamports,
+        rentMin,
+        now,
+      }));
+      setLeashes(states);
+    } catch (err) {
+      console.error("refresh failed", err);
+    }
+  }, [connection, publicKey, preview]);
+
+  useEffect(() => {
+    const first = setTimeout(refresh, 0);
+    const timer = setInterval(refresh, 6000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [refresh]);
+
+  // Every agent with a leash, every server agent and every saved name, merged into one list.
+  useEffect(() => {
+    if (!ownerKey || leashes === null) return;
+    const t = setTimeout(() => updateRegistry((old) => {
+      let next = old;
+      const kindOf = (address: string): AgentKind =>
+        serverAgents.find((s) => s.address === address)?.kind ?? "external";
+      for (const l of leashes) next = addEntry(next, l.account.agent.toBase58(), "", kindOf(l.account.agent.toBase58()));
+      for (const s of serverAgents) if (s.kind === "managed") next = addEntry(next, s.address, "", "managed");
+      if (next.length === 0 && serverAgents[0]) next = addEntry(next, serverAgents[0].address, "Agent 1", "default");
+      return next;
+    }), 0);
+    return () => clearTimeout(t);
+  }, [ownerKey, leashes, serverAgents, updateRegistry]);
+
+  const agents: AgentView[] = useMemo(() => registry.map((e) => ({
+    ...e,
+    leash: leashes?.find((l) => l.account.agent.toBase58() === e.address) ?? null,
+    fee: fees[e.address] ?? serverAgents.find((s) => s.address === e.address)?.balance ?? null,
+  })), [registry, leashes, fees, serverAgents]);
+
+  const current = agents.find((a) => a.address === selected) ?? agents[0] ?? null;
+
+  // Fee balances of the agent keys (they pay their own transaction fees).
+  useEffect(() => {
+    if (preview || agents.length === 0) return;
+    const keys = agents.map((a) => new PublicKey(a.address));
+    const t = setTimeout(() => {
+      connection.getMultipleAccountsInfo(keys).then((infos) => {
+        setFees(Object.fromEntries(infos.map((info, i) => [keys[i].toBase58(), info?.lamports ?? 0])));
+      }).catch(() => {});
+    }, 0);
+    return () => clearTimeout(t);
+  }, [connection, preview, agents.length, leashes]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const program = useMemo(
+    () => (anchorWallet ? walletProgram(new AnchorProvider(connection, anchorWallet, { commitment: "confirmed" })) : null),
+    [connection, anchorWallet],
+  );
+
+  const addLog = useCallback((agent: AgentView | null, entry: Omit<LogEntry, "id" | "time">) => {
+    setLog((old) => [{
+      ...entry, id: Date.now() + Math.random(), time: new Date().toLocaleTimeString(),
+      agent: agent?.address, agentName: agent?.name, agentColor: agent?.color,
+    }, ...old]);
+  }, []);
+
+  async function run(agent: AgentView, label: string, send: () => Promise<string>) {
+    if (process.env.NODE_ENV === "development" && preview) return addLog(agent, { label, ok: false, detail: "Preview mode: nothing was sent." });
+    setBusy(label);
+    try {
+      const signature = await send();
+      addLog(agent, { label, ok: true, signature });
+    } catch (err) {
+      console.error(label, err);
+      addLog(agent, { label, ok: false, detail: friendlyError(err), signature: (err as { signature?: string }).signature });
+    } finally {
+      setBusy(null);
+      refresh();
+    }
+  }
+
+  // --- Owner instructions for one agent's leash ---
+  const actionsFor = (agent: AgentView) => {
+    const owner = publicKey!;
+    const agentKey = new PublicKey(agent.address);
+    const leash = findLeashAddress(owner, agentKey);
+    return {
+      create: (r: Rules) => run(agent, "Create leash", () =>
+        program!.methods.createLeash(agentKey, r.dailyLimit, r.perTxLimit, r.allowlist)
+          .accountsPartial({ owner, leash, systemProgram: SystemProgram.programId }).rpc()),
+      update: (r: Rules) => run(agent, "Update rules", () =>
+        program!.methods.updateRules(r.dailyLimit, r.perTxLimit, r.allowlist).accountsPartial({ owner, leash }).rpc()),
+      setPaused: (paused: boolean) => run(agent, paused ? "Pause" : "Unpause", () =>
+        program!.methods.setPaused(paused).accountsPartial({ owner, leash }).rpc()),
+      deposit: (sol: string) => run(agent, `Deposit ${sol} SOL`, () =>
+        program!.methods.deposit(solToLamports(sol)).accountsPartial({ owner, leash, systemProgram: SystemProgram.programId }).rpc()),
+      withdraw: (sol: string) => run(agent, `Withdraw ${sol} SOL`, () =>
+        program!.methods.withdraw(solToLamports(sol)).accountsPartial({ owner, leash }).rpc()),
+      close: () => {
+        if (!confirm(`Close ${agent.name}'s leash? Its SOL goes back to your wallet and its rules are deleted.`)) return;
+        run(agent, "Close leash", () => program!.methods.closeLeash().accountsPartial({ owner, leash }).rpc());
+      },
+      fundFees: () => run(agent, `Send ${FEE_TOP_UP} SOL for fees`, async () => {
+        const tx = new Transaction().add(SystemProgram.transfer({
+          fromPubkey: owner, toPubkey: agentKey, lamports: BigInt(solToLamports(FEE_TOP_UP).toString()),
+        }));
+        const sig = await wallet.sendTransaction(tx, connection);
+        await connection.confirmTransaction(sig, "confirmed");
+        return sig;
+      }),
+    };
+  };
+
+  // Pause every active agent with one wallet approval.
+  async function pauseAll() {
+    const targets = agents.filter((a) => a.leash && !a.leash.account.paused);
+    if (targets.length === 0) return;
+    if (process.env.NODE_ENV === "development" && preview) {
+      targets.forEach((a) => addLog(a, { label: "Pause", ok: false, detail: "Preview mode: nothing was sent." }));
+      return;
+    }
+    if (!wallet.signAllTransactions) return;
+    setBusy("Pause all agents");
+    try {
+      const owner = publicKey!;
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      const txs = await Promise.all(targets.map(async (a) => {
+        const tx = await program!.methods.setPaused(true)
+          .accountsPartial({ owner, leash: findLeashAddress(owner, new PublicKey(a.address)) }).transaction();
+        tx.feePayer = owner;
+        tx.recentBlockhash = blockhash;
+        return tx;
+      }));
+      const signed = await wallet.signAllTransactions(txs);
+      await Promise.all(signed.map(async (tx, i) => {
+        try {
+          const sig = await connection.sendRawTransaction(tx.serialize());
+          await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+          addLog(targets[i], { label: "Pause (pause all)", ok: true, signature: sig });
+        } catch (err) {
+          addLog(targets[i], { label: "Pause (pause all)", ok: false, detail: friendlyError(err) });
+        }
+      }));
+    } catch (err) {
+      addLog(null, { label: "Pause all agents", ok: false, detail: friendlyError(err) });
+    } finally {
+      setBusy(null);
+      refresh();
+    }
+  }
+
+  async function addAgent(a: NewAgent) {
+    if (a.kind === "external") {
+      updateRegistry((r) => addEntry(r, a.address!, a.name, "external"));
+      setSelected(a.address!);
+      return;
+    }
+    if (process.env.NODE_ENV === "development" && preview) throw new Error("Preview mode: agents are not created.");
+    setBusy("Add agent");
+    try {
+      const res = await authFetch("/api/agents", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Could not create the agent.");
+      updateRegistry((r) => addEntry(r, data.address, a.name, "managed"));
+      setSelected(data.address);
+      await loadServerAgents();
+    } catch (err) {
+      throw new Error(friendlyError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function onAgentResult(agent: AgentView, report: PayReport) {
+    addLog(agent, {
+      label: `Agent: ${report.label}`,
+      ok: report.ok,
+      signature: report.signature,
+      detail: report.ok ? undefined : report.blocked ? `Blocked by Leash: ${report.blocked.name}` : report.error,
+    });
+    setReports((r) => ({ ...r, [agent.address]: report }));
+    if (report.ok || report.blocked) setEvents((e) => ({ ...e, [agent.address]: { id: Date.now(), kind: report.ok ? "pay" : "block" } }));
+    if (preview) setPreviewTick((t) => t + 1);
+    refresh();
+  }
+
   const tour = <GuidedTour open={tourOpen} onClose={() => setTourOpen(false)} />;
   const tourLink = (
     <button onClick={() => setTourOpen(true)} className="text-sm text-muted underline underline-offset-2 hover:text-fg">
@@ -61,143 +301,24 @@ export default function Dashboard() {
     </button>
   );
 
-  const addLog = useCallback((entry: Omit<LogEntry, "id" | "time">) => {
-    setLog((old) => [{ ...entry, id: Date.now() + Math.random(), time: new Date().toLocaleTimeString() }, ...old]);
-  }, []);
-
-  useEffect(() => {
-    fetch("/api/agents")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.error) return setAgentError(data.error);
-        const first = data.agents[0];
-        setAgentInfo({ address: first.address, balance: first.balance, aiEnabled: data.aiEnabled });
-        setAgentInput((current) => current || first.address);
-      })
-      .catch(() => setAgentError("Couldn't reach the app's server."));
-  }, []);
-
-  const agentText = preview ? preview.agentInfo.address : agentInput;
-  const agentKey = useMemo(() => (isAddress(agentText) ? new PublicKey(agentText.trim()) : null), [agentText]);
-  const leashAddress = useMemo(
-    () => (publicKey && agentKey ? findLeashAddress(publicKey, agentKey) : null),
-    [publicKey, agentKey],
-  );
-
-  // undefined = still loading, null = no Leash for this owner + agent yet.
-  const leash: LeashState | null | undefined = preview
-    ? preview.leash
-    : !leashAddress ? null
-    : leashData?.key === leashAddress.toBase58() ? leashData.state : undefined;
-
-  const refresh = useCallback(async () => {
-    if (preview) return;
-    if (publicKey) connection.getBalance(publicKey).then(setWalletBalance).catch(() => {});
-    if (!leashAddress) return;
-    const key = leashAddress.toBase58();
-    try {
-      const program = readOnlyProgram(connection);
-      const info = await connection.getAccountInfo(leashAddress);
-      if (!info) return setLeashData({ key, state: null });
-      const account = program.coder.accounts.decode("leash", info.data);
-      const rentMin = await connection.getMinimumBalanceForRentExemption(info.data.length);
-      setLeashData({ key, state: { address: leashAddress, account, balance: info.lamports, rentMin, now: Math.floor(Date.now() / 1000) } });
-    } catch (err) {
-      console.error("refresh failed", err);
-    }
-  }, [connection, publicKey, leashAddress, preview]);
-
-  // Poll every 6 s.
-  useEffect(() => {
-    const first = setTimeout(refresh, 0); // via a timer so setState is not called synchronously in the effect
-    const timer = setInterval(refresh, 6000);
-    return () => { clearTimeout(first); clearInterval(timer); };
-  }, [refresh]);
-
-  const program = useMemo(
-    () => (anchorWallet ? walletProgram(new AnchorProvider(connection, anchorWallet, { commitment: "confirmed" })) : null),
-    [connection, anchorWallet],
-  );
-
-  // Owner transaction wrapper: busy state, activity entry with explorer link, refresh.
-  async function run(label: string, send: () => Promise<string>) {
-    if (process.env.NODE_ENV === "development" && preview) return addLog({ label, ok: false, detail: "Preview mode: nothing was sent." });
-    setBusy(label);
-    try {
-      const signature = await send();
-      addLog({ label, ok: true, signature });
-      setEditingRules(false);
-    } catch (err) {
-      console.error(label, err);
-      addLog({ label, ok: false, detail: friendlyError(err), signature: (err as { signature?: string }).signature });
-    } finally {
-      setBusy(null);
-      refresh();
-    }
-  }
-
-  // --- Owner instructions ---
-  const owner = publicKey!;
-
-  const createLeash = (r: Rules) =>
-    run("Create leash", () =>
-      program!.methods.createLeash(agentKey!, r.dailyLimit, r.perTxLimit, r.allowlist)
-        .accountsPartial({ owner, leash: leashAddress!, systemProgram: SystemProgram.programId }).rpc());
-
-  const updateRules = (r: Rules) =>
-    run("Update rules", () =>
-      program!.methods.updateRules(r.dailyLimit, r.perTxLimit, r.allowlist)
-        .accountsPartial({ owner, leash: leashAddress! }).rpc());
-
-  const setPaused = (paused: boolean) =>
-    run(paused ? "Pause agent" : "Unpause agent", () =>
-      program!.methods.setPaused(paused).accountsPartial({ owner, leash: leashAddress! }).rpc());
-
-  const deposit = () =>
-    run(`Deposit ${amount} SOL`, () =>
-      program!.methods.deposit(solToLamports(amount))
-        .accountsPartial({ owner, leash: leashAddress!, systemProgram: SystemProgram.programId }).rpc());
-
-  const withdraw = () =>
-    run(`Withdraw ${amount} SOL`, () =>
-      program!.methods.withdraw(solToLamports(amount)).accountsPartial({ owner, leash: leashAddress! }).rpc());
-
-  const closeLeash = () => {
-    if (!confirm("Close this leash? All SOL goes back to your wallet and the rules are deleted.")) return;
-    run("Close leash", () => program!.methods.closeLeash().accountsPartial({ owner, leash: leashAddress! }).rpc());
-  };
-
-  function onAgentResult(report: PayReport) {
-    addLog({
-      label: `Agent: ${report.label}`,
-      ok: report.ok,
-      signature: report.signature,
-      detail: report.ok ? undefined : report.blocked ? `Blocked by Leash: ${report.blocked.name}` : report.error,
-    });
-    setLastReport(report);
-    if (report.ok || report.blocked) setLeashEvent({ id: Date.now(), kind: report.ok ? "pay" : "block" });
-    if (preview) setPreviewTick((t) => t + 1);
-    refresh();
-  }
-
-  // No wallet connected.
+  // --- No wallet connected ---
   if (!publicKey) {
     return (
       <div className="space-y-10 pt-4">
         <LeashStage
           mode="loose" tension={0} label="The leash lies loose: no wallet connected yet."
           vault={{ title: "Your vault", value: "No wallet" }}
-          agent={{ title: "AI agent", value: agentInfo ? shortAddress(agentInfo.address) : "…" }}
+          agent={{ title: "Your agents", value: "…" }}
           cordText="Connect a wallet to pick up the leash"
         />
         <section className="max-w-xl">
-          <h1 className="font-display text-2xl font-bold tracking-tight">Connect your wallet to start</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Connect your wallet to start</h1>
           <p className="mt-2 text-muted">
             Use Phantom set to <span className="text-fg">Devnet</span> (Settings, Developer settings, Testnet mode).
-            You&apos;ll then set three rules for your agent.
+            Then put one or more agents on a leash, each with its own rules.
           </p>
           <div className="mt-5"><WalletButton /></div>
-          {agentError && <p className="mt-4 text-sm text-danger">{agentError}</p>}
+          {serverError && <p className="mt-4 text-sm text-danger">{serverError}</p>}
           <div className="mt-6">{tourLink}</div>
         </section>
         {tour}
@@ -205,196 +326,86 @@ export default function Dashboard() {
     );
   }
 
-  const spent = leash ? effectiveSpent(leash) : null;
-  const reset = leash ? resetTime(leash) : null;
-  const cordText = leash
-    ? `${lamportsToSol(spent!)} of ${lamportsToSol(leash.account.dailyLimit)} SOL spent today${reset ? ` · resets ${reset.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}`
-    : leash === null ? "Not on a leash yet" : "Looking for your leash…";
-
-  // Block notice with the actual limits.
-  const notice = leash && lastReport?.blocked ? (
-    <BlockedNotice
-      reason={lastReport.blocked.name}
-      sentence={blockSentence(lastReport.blocked.name, {
-        amount: lastReport.amountSol,
-        perTx: lamportsToSol(leash.account.perTxLimit),
-        remaining: lamportsToSol(BN.max(new BN(0), leash.account.dailyLimit.sub(effectiveSpent(leash)))),
-        recipient: shortAddress(lastReport.recipient),
-      })}
-      signature={lastReport.signature}
-      onClose={() => setLastReport(null)}
-    />
-  ) : undefined;
-  const caption = lastReport?.ok
-    ? `Paid ${lastReport.amountSol} SOL to ${shortAddress(lastReport.recipient)}.`
-    : lastReport && !lastReport.blocked ? `Payment failed: ${lastReport.error}` : undefined;
-
-  const isOwnAgent = agentInfo && agentKey?.toBase58() === agentInfo.address;
+  const activeCount = agents.filter((a) => a.leash && !a.leash.account.paused).length;
+  const stageAgents = agents.map((a) => ({
+    address: a.address, name: a.name, color: a.color,
+    tension: a.leash ? tension(a.leash) : 0,
+    paused: Boolean(a.leash?.account.paused),
+    leashed: Boolean(a.leash),
+    event: events[a.address] ?? null,
+  }));
 
   return (
-    <div className="space-y-10 pt-4">
-      {/* The NODE_ENV check lets the production build drop this notice entirely. */}
+    <div className="space-y-8 pt-4">
       {process.env.NODE_ENV === "development" && preview && (
         <p className="rounded-lg border border-line px-3 py-2 text-sm text-muted">
           Preview mode with sample data (local development only). Nothing here is on the blockchain.
         </p>
       )}
 
-      {/* Leash stage */}
-      <LeashStage
-        mode={leash ? "live" : "none"}
-        tension={leash ? tension(leash) : 0}
-        paused={leash?.account.paused}
-        event={leashEvent}
-        label={leash
-          ? `Your agent's leash: ${cordText}. ${leash.account.paused ? "The agent is paused." : ""}`
-          : "Your vault and the agent, not connected yet."}
-        vault={{ title: "Agent can spend", value: leash ? `${lamportsToSol(spendable(leash))} SOL` : "–" }}
-        agent={{
-          title: "AI agent",
-          value: leash?.account.paused
-            ? <span className="text-danger">Paused</span>
-            : agentKey ? shortAddress(agentKey) : "–",
-        }}
-        cordText={cordText}
-        caption={caption}
-        notice={notice}
-        topRight={leash ? (
-          leash.account.paused
-            ? <Button onClick={() => setPaused(false)} disabled={busy !== null}>Unpause agent</Button>
-            : <Button variant="quiet" onClick={() => setPaused(true)} disabled={busy !== null}>Pause agent</Button>
-        ) : undefined}
-      />
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">Your agents</h1>
+          <p className="mt-1 text-muted">
+            {agents.length} agent{agents.length === 1 ? "" : "s"}, {activeCount} active. One rope per agent, each with its own rules.
+          </p>
+        </div>
+        <div data-tour="agent-actions" className="flex flex-wrap gap-2">
+          <Button onClick={() => setAddOpen(true)} disabled={busy !== null}>Add agent</Button>
+          <Button variant="danger" onClick={pauseAll} disabled={busy !== null || activeCount === 0}>Pause all agents</Button>
+        </div>
+      </header>
+
+      <div data-tour="leash" className="relative overflow-hidden rounded-3xl border border-line bg-panel">
+        <div className="aurora grid-texture pointer-events-none absolute inset-0 opacity-80" />
+        <AgentsStage agents={stageAgents} selected={current?.address ?? null} onSelect={setSelected}
+          label={`Your vault with ${agents.length} agents on separate ropes.`} />
+      </div>
+
+      {/* Agent switcher: color + name, always visible */}
+      <nav data-tour="agents" aria-label="Agents" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {agents.map((a) => {
+          const on = current?.address === a.address;
+          return (
+            <button key={a.address} onClick={() => setSelected(a.address)} aria-current={on ? "true" : undefined}
+              className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm transition-colors ${on ? "bg-panel text-fg" : "border-line text-muted hover:text-fg"}`}
+              style={on ? { borderColor: a.color } : undefined}>
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: a.color }} aria-hidden="true" />
+              <span className="font-medium">{a.name}</span>
+              <span className="text-xs text-muted">
+                {!a.leash ? "no leash" : a.leash.account.paused ? "paused" : `${lamportsToSol(effectiveSpent(a.leash))} / ${lamportsToSol(a.leash.account.dailyLimit)} SOL`}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
       {busy && <p className="text-center text-sm text-muted" role="status">{busy}: approve it in Phantom, then wait a few seconds for devnet.</p>}
+      {leashes === null && <p className="text-muted">Looking for your leashes on devnet…</p>}
 
-      {leash === undefined && <p className="text-muted">Looking for your leash on devnet…</p>}
-
-      {/* No Leash yet */}
-      {leash === null && (
-        <section data-tour="rules" className="grid gap-10 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            <h1 className="font-display text-2xl font-bold tracking-tight">Put your agent on a leash</h1>
-            <p className="mt-2 max-w-prose text-muted">
-              Set three rules. Solana will refuse any payment that breaks them, even if the agent is buggy or hacked.
-              You can change them later.
-            </p>
-            <div className="mt-6">
-              <RulesForm initialDaily="0.5" initialPerTx="0.1" initialAllowlist={[]} submitLabel="Create the leash"
-                busy={busy !== null} onSubmit={createLeash} />
-            </div>
-          </div>
-          <aside className="space-y-6 text-sm">
-            <AgentInfoBlock info={agentInfo} error={agentError} />
-            {!preview && (
-              <details>
-                <summary className="cursor-pointer text-muted underline underline-offset-2">Use a different agent</summary>
-                <div className="mt-3">
-                  <Field label="Agent address" value={agentInput} onChange={(e) => setAgentInput(e.target.value)} />
-                  {agentInput && !agentKey && <p className="mt-2 text-danger">That isn&apos;t a valid Solana address.</p>}
-                </div>
-              </details>
-            )}
-          </aside>
-        </section>
+      {current && (
+        <AgentDetail
+          key={current.address}
+          agent={current}
+          aiEnabled={aiEnabled}
+          busy={busy !== null}
+          log={log.filter((l) => l.agent === current.address)}
+          lastReport={reports[current.address] ?? null}
+          onDismissReport={() => setReports((r) => ({ ...r, [current.address]: null }))}
+          onRename={(name) => updateRegistry((r) => r.map((e) => (e.address === current.address ? { ...e, name: cleanName(name) || e.name } : e)))}
+          onRemove={() => { updateRegistry((r) => r.filter((e) => e.address !== current.address)); setSelected(null); }}
+          actions={actionsFor(current)}
+          onAgentResult={(rep) => onAgentResult(current, rep)}
+          payOverride={preview ? (recipient, amount) => preview.pay(current.address, recipient, amount) : undefined}
+          understandOverride={preview?.understand}
+        />
       )}
 
-      {/* Leash exists: agent panel left, rules and funds right */}
-      {leash && (
-        <div className="grid gap-12 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            {isOwnAgent ? (
-              <AgentPanel agent={agentKey!} leash={leash} aiEnabled={agentInfo!.aiEnabled}
-                onResult={onAgentResult} payOverride={preview?.pay} understandOverride={preview?.understand} />
-            ) : (
-              <Section title="Ask your agent">
-                <p className="text-sm text-muted">
-                  The chat only works for this app&apos;s own agent ({agentInfo ? shortAddress(agentInfo.address) : "…"}),
-                  because its key lives on this app&apos;s server.
-                </p>
-              </Section>
-            )}
-          </div>
-
-          <aside className="space-y-10">
-            <Section title="Rules" tour="rules" action={
-              <button onClick={() => setEditingRules((e) => !e)} className="text-sm text-green underline underline-offset-2">
-                {editingRules ? "Cancel" : "Edit"}
-              </button>
-            }>
-              {editingRules ? (
-                <RulesForm
-                  initialDaily={lamportsToSol(leash.account.dailyLimit)}
-                  initialPerTx={lamportsToSol(leash.account.perTxLimit)}
-                  initialAllowlist={leash.account.allowlist.map((a) => a.toBase58())}
-                  submitLabel="Save rules" busy={busy !== null} onSubmit={updateRules} />
-              ) : (
-                <>
-                  <dl>
-                    <Row label="Daily limit">{lamportsToSol(leash.account.dailyLimit)} SOL</Row>
-                    <Row label="Per payment">{lamportsToSol(leash.account.perTxLimit)} SOL</Row>
-                    <Row label="Status">{leash.account.paused ? <span className="text-danger">Paused</span> : "Active"}</Row>
-                  </dl>
-                  <h3 className="mt-5 text-sm text-muted">May pay ({leash.account.allowlist.length} of 10)</h3>
-                  {leash.account.allowlist.length === 0 ? (
-                    <p className="mt-1 text-sm text-fg">Nobody yet. Add addresses with Edit, or the agent can&apos;t pay anyone.</p>
-                  ) : (
-                    <ul className="mt-2 space-y-1.5">
-                      {leash.account.allowlist.map((a) => <li key={a.toBase58()}><Address value={a.toBase58()} short /></li>)}
-                    </ul>
-                  )}
-                </>
-              )}
-            </Section>
-
-            <Section title="Money" intro="Add SOL for the agent to spend, or take it back.">
-              <Field label="Amount in SOL" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-              <div className="mt-3 flex gap-3">
-                <Button onClick={deposit} disabled={busy !== null} className="flex-1">Deposit</Button>
-                <Button variant="quiet" onClick={withdraw} disabled={busy !== null} className="flex-1">Withdraw</Button>
-              </div>
-              <p className="mt-3 text-xs text-muted">
-                Your wallet: {preview ? "sample" : walletBalance === null ? "…" : `${lamportsToSol(walletBalance)} SOL`}.
-                The leash keeps {lamportsToSol(leash.rentMin)} SOL as Solana rent.
-              </p>
-            </Section>
-
-            <section className="space-y-2 border-t border-line pt-6 text-sm text-muted">
-              <p>
-                Leash account{" "}
-                <a href={explorerAddress(leash.address.toBase58())} target="_blank" rel="noreferrer"
-                  className="font-mono text-xs text-green underline underline-offset-2">{shortAddress(leash.address)} ↗</a>
-              </p>
-              <button onClick={closeLeash} disabled={busy !== null} className="underline underline-offset-2 hover:text-danger">
-                Close the leash and get all SOL back
-              </button>
-            </section>
-          </aside>
-        </div>
-      )}
-
-      {/* Activity */}
-      <ActivityLog entries={log} />
+      {log.some((l) => !l.agent) && <ActivityLog entries={log.filter((l) => !l.agent)} title="Other activity" />}
       <div>{tourLink}</div>
+      <AddAgentDialog open={addOpen} onClose={() => setAddOpen(false)} onAdd={addAgent} busy={busy !== null}
+        known={agents.map((a) => a.address)} owner={ownerKey} />
       {tour}
-    </div>
-  );
-}
-
-// The app's agent: public address, fee balance and AI status.
-function AgentInfoBlock({ info, error }: { info: AgentInfo | null; error: string }) {
-  return (
-    <div>
-      <h2 className="font-medium text-fg">Your agent</h2>
-      {error && <p className="mt-1 text-danger">{error}</p>}
-      {!info && !error && <p className="mt-1 text-muted">Loading…</p>}
-      {info && (
-        <div className="mt-1 space-y-1 text-muted">
-          <Address value={info.address} />
-          <p>Its key stays on this app&apos;s server. It has {lamportsToSol(info.balance)} SOL for network fees.</p>
-          <p>{info.aiEnabled ? "Claude reads its requests." : "AI is off, so a simple reader reads its requests."}</p>
-        </div>
-      )}
     </div>
   );
 }
