@@ -8,6 +8,7 @@ import {
   findLeashAddress, friendlyError, isAddress, lamportsToSol, readOnlyProgram, solToLamports, walletProgram,
 } from "@/lib/leash";
 import ActivityLog, { type LogEntry } from "./ActivityLog";
+import AgentPanel from "./AgentPanel";
 import LeashStatus, { type LeashState } from "./LeashStatus";
 import RulesForm, { type Rules } from "./RulesForm";
 import { Address, Button, Card, Field } from "./ui";
@@ -24,7 +25,8 @@ export default function Dashboard() {
   const [agentError, setAgentError] = useState("");
   const [agentInput, setAgentInput] = useState(""); // which agent this Leash is for
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
-  const [leash, setLeash] = useState<LeashState | null | undefined>(undefined); // undefined = loading, null = none
+  // The last Leash we read, tagged with its address (null state = no Leash there yet).
+  const [leashData, setLeashData] = useState<{ key: string; state: LeashState | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // name of the action in progress
   const [log, setLog] = useState<LogEntry[]>([]);
   const [amount, setAmount] = useState("0.2");
@@ -52,17 +54,23 @@ export default function Dashboard() {
     [publicKey, agentKey],
   );
 
+  // undefined = still loading, null = no Leash for this owner + agent yet.
+  const leash: LeashState | null | undefined = !leashAddress
+    ? null
+    : leashData?.key === leashAddress.toBase58() ? leashData.state : undefined;
+
   // 2. Read the Leash account + balances from devnet.
   const refresh = useCallback(async () => {
     if (publicKey) connection.getBalance(publicKey).then(setWalletBalance).catch(() => {});
-    if (!leashAddress) return setLeash(null);
+    if (!leashAddress) return;
+    const key = leashAddress.toBase58();
     try {
       const program = readOnlyProgram(connection);
       const info = await connection.getAccountInfo(leashAddress);
-      if (!info) return setLeash(null);
+      if (!info) return setLeashData({ key, state: null });
       const account = program.coder.accounts.decode("leash", info.data);
       const rentMin = await connection.getMinimumBalanceForRentExemption(info.data.length);
-      setLeash({ address: leashAddress, account, balance: info.lamports, rentMin });
+      setLeashData({ key, state: { address: leashAddress, account, balance: info.lamports, rentMin, now: Math.floor(Date.now() / 1000) } });
     } catch (err) {
       console.error("refresh failed", err);
     }
@@ -70,10 +78,9 @@ export default function Dashboard() {
 
   // Refresh now, and then every 6 seconds ("live" status).
   useEffect(() => {
-    setLeash(undefined);
-    refresh();
+    const first = setTimeout(refresh, 0); // read right away (from a timer, as React prefers)
     const timer = setInterval(refresh, 6000);
-    return () => clearInterval(timer);
+    return () => { clearTimeout(first); clearInterval(timer); };
   }, [refresh]);
 
   // A Program object that sends transactions signed by Phantom.
@@ -190,6 +197,14 @@ export default function Dashboard() {
                 className="mt-4 text-xs text-zinc-500 underline hover:text-rose-400">Close Leash and get all SOL back</button>
             </Card>
           </div>
+
+          {/* The agent side: only for the app's own agent (its key is on our server). */}
+          {agentInfo && agentKey?.toBase58() === agentInfo.address ? (
+            <AgentPanel owner={publicKey} leash={leash} aiEnabled={agentInfo.aiEnabled}
+              onPaid={(entry) => { addLog(entry); refresh(); }} />
+          ) : (
+            <Card title="Agent panel"><p className="text-sm text-zinc-400">The agent panel only works for the app&apos;s own agent ({agentInfo ? agentInfo.address : "…"}).</p></Card>
+          )}
 
           <Card title="Update rules">
             {/* key=...: rebuild the form with fresh values when the rules change on-chain */}

@@ -13,12 +13,12 @@ export type LeashState = {
   account: IdlAccounts<Leash>["leash"];
   balance: number;  // all lamports in the account
   rentMin: number;  // lamports that must stay (rent-exempt minimum)
+  now: number;      // when we read it (unix seconds), used for the 24h window
 };
 
 // "spent today" as the program will see it: if 24h passed, it is really 0 again.
 export function effectiveSpent(state: LeashState): BN {
-  const now = Math.floor(Date.now() / 1000);
-  const windowAge = now - state.account.windowStart.toNumber();
+  const windowAge = state.now - state.account.windowStart.toNumber();
   return windowAge >= DAY_SECONDS ? new BN(0) : state.account.spentToday;
 }
 
@@ -33,7 +33,7 @@ export default function LeashStatus({ state }: { state: LeashState }) {
   // Percentage of today's limit already used (for the progress bar).
   const pct = account.dailyLimit.isZero() ? 0 : Math.min(100, spent.muln(100).div(account.dailyLimit).toNumber());
   const resetAt = new Date((account.windowStart.toNumber() + DAY_SECONDS) * 1000);
-  const windowExpired = resetAt.getTime() <= Date.now();
+  const windowExpired = resetAt.getTime() <= state.now * 1000;
 
   return (
     <div className="space-y-4">
