@@ -38,14 +38,22 @@ The owner sets four rules per agent:
 
 | Rule | Effect |
 |---|---|
-| **Daily limit** | Maximum total spend per 24-hour window. The window resets automatically. |
+| **Daily limit** | Maximum total spend in **any** 24-hour period (rolling, no reset moment to exploit). |
 | **Per-payment limit** | Maximum size of any single payment. |
 | **Allowlist** | Up to 10 recipient addresses. Every other address is refused. |
 | **Pause** | Emergency stop. No payments until the owner unpauses. |
 
 When the agent calls `agent_pay`, the program checks, in order: paused, recipient allowed,
-per-payment limit, daily limit (resetting the window after 24 h), and that the vault stays
-rent-exempt. All arithmetic is checked.
+per-payment limit, the rolling daily limit, and that the vault stays rent-exempt. All arithmetic is
+checked.
+
+**Rolling limit.** The leash keeps 25 hourly slots (the current clock hour and the 24 before it).
+Each payment is added to its hour's slot; slots older than that are cleared before every payment,
+and a payment is accepted only if all slots plus the new amount stay within the daily limit.
+Because the slots always cover at least the last 24 hours, the agent can never spend more than
+the daily limit in any 24-hour period. The trade-off is conservative: spent SOL becomes available
+again up to one hour later than strictly necessary. (A linearly decaying counter was rejected: it
+allows up to twice the limit within 24 hours.)
 
 **When a rule is broken**, the instruction returns a specific error (`Paused`,
 `RecipientNotAllowed`, `OverTxLimit`, `OverDailyLimit` or `InsufficientFunds`), the transaction is
@@ -64,6 +72,7 @@ emits a `PaymentMade` event for auditing.
 | `set_paused(paused)` | owner | Pauses or resumes the agent |
 | `withdraw(amount)` | owner | Withdraws SOL, never below the rent-exempt minimum |
 | `close_leash()` | owner | Closes the vault and returns all SOL to the owner |
+| `upgrade_leash()` | owner | Resizes a leash created before the rolling limit, keeping its rules, SOL and recent spend |
 
 ## Architecture
 
@@ -124,9 +133,12 @@ anchor build      # compiles the program and generates the IDL
 cargo test        # runs the LiteSVM tests in programs/leash/tests/
 ```
 
-The tests cover the full lifecycle, every `agent_pay` failure (paused, recipient not allowed, over
-the per-payment limit, over the daily limit, below rent minimum, wrong signer), invalid rules,
-owner-only access, and the 24-hour window boundary.
+The 16 tests cover the full lifecycle, every `agent_pay` failure (paused, recipient not allowed,
+over the per-payment limit, over the daily limit, below rent minimum, wrong signer), invalid rules,
+owner-only access, and the rolling limit: a burst around the old reset time is refused, spend frees
+only after 24 hours, payments expire individually, a randomized 400-payment schedule never exceeds
+the limit in any 24-hour period, and leashes in the previous layout upgrade safely (spend carried
+over, owner only, full allowlists).
 
 To deploy your own copy: `anchor deploy --provider.cluster devnet`, then update the program ID in
 `Anchor.toml` and `programs/leash/src/lib.rs`.
@@ -205,6 +217,8 @@ Tracks entered: _to be added_ <!-- list the tracks -->
 - [x] 3D product site with guided intro
 - [x] Multiple agents per owner, each with its own rules, budget and pause, plus pause all
 - [x] Wallet sign-in, rate limits and AI budget caps for the agent API
+- [x] Rolling 24-hour limit (no burst at a reset moment)
+- [ ] Multisig upgrade authority
 - [ ] Security audit and mainnet deployment
 - [ ] SPL token support (USDC and other stablecoins)
 - [ ] Voice control

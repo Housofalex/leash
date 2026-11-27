@@ -12,7 +12,7 @@ import { Rope } from "./rope";
 export type Shot = { pos: [number, number, number]; look: [number, number, number] };
 
 export type LeashSceneProps = {
-  tension: number;          // 0..1 share of today's budget used
+  tension: number;          // 0..1 share of the rolling 24-hour limit used
   paused?: boolean;
   event?: LeashEvent | null;
   attached?: number;        // 0..1 how far the rope has reached the agent

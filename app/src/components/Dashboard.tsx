@@ -7,7 +7,7 @@ import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { addEntry, cleanName, loadRegistry, saveRegistry, type AgentEntry, type AgentKind } from "@/lib/agentRegistry";
 import {
-  findLeashAddress, friendlyError, lamportsToSol, PROGRAM_ID, readOnlyProgram, solToLamports, walletProgram,
+  decodeLeash, findLeashAddress, friendlyError, lamportsToSol, PROGRAM_ID, readOnlyProgram, solToLamports, walletProgram,
 } from "@/lib/leash";
 import { loadPreview, type PreviewData } from "@/lib/preview";
 import ActivityLog, { type LogEntry } from "./ActivityLog";
@@ -17,7 +17,7 @@ import type { PayReport } from "./AgentPanel";
 import AgentsStage from "./AgentsStage";
 import GuidedTour, { readTourSeen } from "./GuidedTour";
 import LeashStage from "./LeashStage";
-import { effectiveSpent, tension, type LeashState } from "./LeashStatus";
+import { spentLast24h, tension, type LeashState } from "./LeashStatus";
 import type { LeashEvent } from "./LeashVisual";
 import type { Rules } from "./RulesForm";
 import { WalletButton } from "./site/WalletButton";
@@ -107,14 +107,12 @@ export default function Dashboard() {
         filters: [{ memcmp: { offset: 8, bytes: publicKey.toBase58() } }],
       });
       const now = Math.floor(Date.now() / 1000);
-      const rentMin = accounts.length ? await connection.getMinimumBalanceForRentExemption(accounts[0].account.data.length) : 0;
-      const states: LeashState[] = accounts.map(({ pubkey, account }) => ({
-        address: pubkey,
-        account: program.coder.accounts.decode("leash", account.data),
-        balance: account.lamports,
-        rentMin,
-        now,
-      }));
+      const sizes = [...new Set(accounts.map((a) => a.account.data.length))];
+      const rents = Object.fromEntries(await Promise.all(sizes.map(async (n) => [n, await connection.getMinimumBalanceForRentExemption(n)])));
+      const states: LeashState[] = accounts.map(({ pubkey, account }) => {
+        const { account: decoded, legacy } = decodeLeash(program, account.data);
+        return { address: pubkey, account: decoded, legacy, balance: account.lamports, rentMin: rents[account.data.length], now };
+      });
       setLeashes(states);
     } catch (err) {
       console.error("refresh failed", err);
@@ -206,6 +204,8 @@ export default function Dashboard() {
         program!.methods.deposit(solToLamports(sol)).accountsPartial({ owner, leash, systemProgram: SystemProgram.programId }).rpc()),
       withdraw: (sol: string) => run(agent, `Withdraw ${sol} SOL`, () =>
         program!.methods.withdraw(solToLamports(sol)).accountsPartial({ owner, leash }).rpc()),
+      upgrade: () => run(agent, "Upgrade leash", () =>
+        program!.methods.upgradeLeash().accountsPartial({ owner, leash, systemProgram: SystemProgram.programId }).rpc()),
       close: () => {
         if (!confirm(`Close ${agent.name}'s leash? Its SOL goes back to your wallet and its rules are deleted.`)) return;
         run(agent, "Close leash", () => program!.methods.closeLeash().accountsPartial({ owner, leash }).rpc());
@@ -373,7 +373,7 @@ export default function Dashboard() {
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: a.color }} aria-hidden="true" />
               <span className="font-medium">{a.name}</span>
               <span className="text-xs text-muted">
-                {!a.leash ? "no leash" : a.leash.account.paused ? "paused" : `${lamportsToSol(effectiveSpent(a.leash))} / ${lamportsToSol(a.leash.account.dailyLimit)} SOL`}
+                {!a.leash ? "no leash" : a.leash.account.paused ? "paused" : a.leash.legacy ? "upgrade needed" : `${lamportsToSol(spentLast24h(a.leash))} / ${lamportsToSol(a.leash.account.dailyLimit)} SOL`}
               </span>
             </button>
           );

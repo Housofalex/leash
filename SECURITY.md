@@ -20,7 +20,7 @@ details for anything that could affect other users; ask for a private channel in
 
 **On-chain (the core guarantee).** The vault is a PDA (`["leash", owner, agent]`) owned by the
 program, so no private key can move its SOL. `agent_pay` requires the agent's signature and
-checks, in order: pause, allowlist, per-payment limit, daily window, rent-exempt minimum. All
+checks, in order: pause, allowlist, per-payment limit, rolling 24-hour limit, rent-exempt minimum. All
 owner instructions require the owner's signature and `has_one = owner`. Accounts are validated by
 type, seeds and stored bump; `init` prevents re-initialisation; `close = owner` closes safely;
 arithmetic is checked.
@@ -53,8 +53,8 @@ dev-only preview mode is removed from production builds.
 | 3 | High | Dependencies | `toml` < 3.0.1-equivalent advisories (prototype pollution, recursion) via `@anchor-lang/core` (only used by Node workspace loading) | Fixed: npm override to `toml@5.0.1` |
 | 4 | Medium | API | No rate limiting on any route | Fixed |
 | 5 | Medium | Web | No security headers / CSP | Fixed |
-| 6 | Medium | Program | Daily window is fixed (resets 24 h after it started), so an agent can spend up to 2x the daily limit around a window boundary | Open: requires a program change (rolling window); awaiting decision |
-| 7 | Medium | Operations | Program upgrade authority is a single key; whoever holds it could deploy code that drains every vault | Open: move to a multisig or make the program immutable before mainnet |
+| 6 | Medium | Program | Daily window was fixed (reset 24 h after it started), so an agent could spend up to 2x the daily limit around a window boundary | Fixed: rolling limit with 25 hourly slots; no 24-hour period can exceed the limit (randomized and boundary tests). Program upgraded in place; older leashes must run `upgrade_leash`, which carries over recent spend, before the agent can pay |
+| 7 | Medium | Operations | Program upgrade authority is a single key; whoever holds it could deploy code that drains every vault | Open: planned (multisig upgrade authority, see roadmap) before mainnet |
 | 8 | Low | API | Error responses could include raw RPC/SDK error text | Fixed: generic messages, details only in server logs |
 | 9 | Low | Build | Dynamic filesystem access made the bundler trace the whole project into server output | Fixed |
 | 10 | Low | Dependencies | 15 moderate npm advisories in the Solana RPC/wallet chain (`uuid`, `stream-json` via `jayson`) with no compatible fix; the affected code paths are not used | Accepted |
@@ -76,7 +76,9 @@ dev-only preview mode is removed from production builds.
 
 ## Known limits
 
-- Devnet only, not audited, upgradeable program (see #6 and #7).
+- Devnet only, not audited, upgradeable program by a single key (see #7).
+- The rolling limit is conservative by up to one hour: spend becomes available again at the first
+  full hour after it is 24 hours old.
 - Rate limits, AI caps, sign-in nonces and sessions are kept in memory per server instance; on a
   multi-instance or serverless deployment they apply per instance. Use a shared store (e.g. Redis)
   before scaling out.

@@ -20,4 +20,8 @@ pub enum LeashError {
     InsufficientFunds,
     #[msg("A number got too big or too small")]
     MathOverflow,
+    #[msg("This leash uses an older layout: the owner must upgrade it first")]
+    LeashNeedsUpgrade,
+    #[msg("This leash is already upgraded")]
+    AlreadyUpgraded,
 }

@@ -33,7 +33,10 @@ pub fn handle_create_leash(
     leash.daily_limit = daily_limit;
     leash.per_tx_limit = per_tx_limit;
     leash.spent_today = 0;
-    leash.window_start = Clock::get()?.unix_timestamp;
+    let now = Clock::get()?.unix_timestamp;
+    leash.window_start = now;
+    leash.hourly_spent = [0; WINDOW_HOURS];
+    leash.last_hour = hour_of(now);
     leash.paused = false;
     leash.allowlist = allowlist;
     leash.bump = ctx.bumps.leash;

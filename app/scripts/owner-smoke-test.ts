@@ -5,7 +5,7 @@ import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { findLeashAddress, friendlyError, lamportsToSol, RPC_URL, solToLamports, walletProgram } from "../src/lib/leash";
+import { findLeashAddress, friendlyError, lamportsToSol, LEASH_ACCOUNT_SIZE, RPC_URL, solToLamports, walletProgram } from "../src/lib/leash";
 
 function loadKeypair(path: string): Keypair {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf8"))));
@@ -42,8 +42,11 @@ async function main() {
     await step("create_leash", () =>
       program.methods.createLeash(agent, solToLamports("0.05"), solToLamports("0.02"), [shop])
         .accountsPartial({ owner: owner.publicKey, leash, systemProgram: SystemProgram.programId }).rpc());
+  } else if (exists.data.length < LEASH_ACCOUNT_SIZE) {
+    await step("upgrade_leash (previous layout -> rolling limit)", () =>
+      program.methods.upgradeLeash().accountsPartial({ owner: owner.publicKey, leash, systemProgram: SystemProgram.programId }).rpc());
   } else {
-    console.log("(leash already exists, skipping create)");
+    console.log("(leash already exists and is up to date)");
   }
   await step("deposit 0.1", () =>
     program.methods.deposit(solToLamports("0.1"))
@@ -70,7 +73,7 @@ async function main() {
   const state = await program.account.leash.fetch(leash);
   console.log("state:", {
     dailyLimit: lamportsToSol(state.dailyLimit), perTxLimit: lamportsToSol(state.perTxLimit),
-    spentToday: lamportsToSol(state.spentToday), paused: state.paused,
+    spentLast24hAtLastPayment: lamportsToSol(state.spentToday), lastHour: state.lastHour.toNumber(), paused: state.paused,
     allowlist: state.allowlist.map((a) => a.toBase58()),
     balance: lamportsToSol(await connection.getBalance(leash)),
   });

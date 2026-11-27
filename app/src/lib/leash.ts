@@ -1,5 +1,5 @@
 // Imported by both client and server code: must never contain secrets.
-import { AnchorProvider, Program, type Idl } from "@anchor-lang/core";
+import { AnchorProvider, Program, type Idl, type IdlAccounts } from "@anchor-lang/core";
 import { Connection, LAMPORTS_PER_SOL, PublicKey, clusterApiUrl } from "@solana/web3.js";
 import BN from "bn.js";
 import idlJson from "./idl/leash.json";
@@ -122,4 +122,43 @@ export function friendlyError(err: unknown): string {
   if (/insufficient (funds|lamports)/i.test(message) || /0x1\b/.test(message))
     return "Not enough SOL in the wallet to pay for this.";
   return message.length > 300 ? message.slice(0, 300) + "…" : message;
+}
+
+// --- Account decoding (current and previous layout) ---
+
+/** Size of a leash account in the current layout (with the rolling-limit slots). */
+export const LEASH_ACCOUNT_SIZE = 8 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + (4 + 32 * MAX_ALLOWLIST) + 1 + 8 * 25 + 8;
+
+type LeashAccount = IdlAccounts<Leash>["leash"];
+
+/**
+ * Decodes a leash account. Accounts created before the rolling limit are smaller; they are
+ * parsed by hand and flagged `legacy` so the app can ask the owner to upgrade them.
+ */
+export function decodeLeash(program: Program<Leash>, data: Uint8Array): { account: LeashAccount; legacy: boolean } {
+  if (data.length >= LEASH_ACCOUNT_SIZE) {
+    return { account: program.coder.accounts.decode("leash", Buffer.from(data)), legacy: false };
+  }
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const key = (at: number) => new PublicKey(data.subarray(at, at + 32));
+  const u64 = (at: number) => new BN(view.getBigUint64(at, true).toString());
+  const len = view.getUint32(105, true);
+  if (len > MAX_ALLOWLIST) throw new Error("Malformed leash account");
+  const allowlist = Array.from({ length: len }, (_, i) => key(109 + 32 * i));
+  return {
+    legacy: true,
+    account: {
+      owner: key(8),
+      agent: key(40),
+      dailyLimit: u64(72),
+      perTxLimit: u64(80),
+      spentToday: u64(88),
+      windowStart: new BN(view.getBigInt64(96, true).toString()),
+      paused: data[104] === 1,
+      allowlist,
+      bump: data[109 + 32 * len],
+      hourlySpent: Array.from({ length: 25 }, () => new BN(0)),
+      lastHour: new BN(0),
+    },
+  };
 }

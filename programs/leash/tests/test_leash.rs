@@ -6,9 +6,10 @@ use {
         error::ERROR_CODE_OFFSET,
         prelude::{Clock, Pubkey},
         solana_program::{instruction::Instruction, system_program},
-        AccountDeserialize, InstructionData, ToAccountMetas,
+        AccountDeserialize, Discriminator, InstructionData, Space, ToAccountMetas,
     },
-    leash::{error::LeashError, state::Leash, DAY_SECONDS, LEASH_SEED},
+    leash::{error::LeashError, state::Leash, DAY_SECONDS, HOUR_SECONDS, LEASH_SEED},
+    solana_account::Account,
     litesvm::LiteSVM,
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
@@ -107,6 +108,30 @@ fn close_ix(signer: &Pubkey, leash: &Pubkey) -> Instruction {
         &leash::instruction::CloseLeash {}.data(),
         leash::accounts::CloseLeash { owner: *signer, leash: *leash }.to_account_metas(None),
     )
+}
+
+fn upgrade_ix(signer: &Pubkey, leash: &Pubkey) -> Instruction {
+    Instruction::new_with_bytes(
+        leash::id(),
+        &leash::instruction::UpgradeLeash {}.data(),
+        leash::accounts::UpgradeLeash { owner: *signer, leash: *leash, system_program: system_program::ID }
+            .to_account_metas(None),
+    )
+}
+
+fn now(svm: &LiteSVM) -> i64 {
+    svm.get_sysvar::<Clock>().unix_timestamp
+}
+
+fn set_time(svm: &mut LiteSVM, unix: i64) {
+    let mut clock: Clock = svm.get_sysvar();
+    clock.unix_timestamp = unix;
+    svm.set_sysvar(&clock);
+}
+
+fn pay(env: &mut Env, amount: u64) -> Result<Vec<String>, String> {
+    let ix = pay_ix(&env.agent.pubkey(), &env.leash, &env.recipient, amount);
+    send(&mut env.svm, ix, &[&env.agent])
 }
 
 fn read_leash(env: &Env) -> Leash {
@@ -319,26 +344,172 @@ fn agent_cannot_withdraw() {
 // ---------- 24h window ----------
 
 #[test]
-fn daily_limit_resets_after_24h() {
+fn rolling_limit_blocks_burst_around_old_reset_time() {
+    // The previous fixed window reset 24h after it started. An agent could spend the whole
+    // limit just before that moment and again just after it. The rolling limit must refuse.
     let mut env = setup();
     let start = read_leash(&env).window_start;
+    set_time(&mut env.svm, start + DAY_SECONDS - 1);
+    pay(&mut env, PER_TX).unwrap();
+    pay(&mut env, PER_TX).unwrap();
+    pay(&mut env, DAILY - 2 * PER_TX).unwrap(); // daily limit fully used at 23:59:59
 
-    // Spend 0.8 SOL; 0.4 more is over the daily limit.
-    for _ in 0..2 {
-        send(&mut env.svm, pay_ix(&env.agent.pubkey(), &env.leash, &env.recipient, PER_TX), &[&env.agent]).unwrap();
+    set_time(&mut env.svm, start + DAY_SECONDS + 1); // two seconds later: old window would reset here
+    assert_leash_err(pay(&mut env, PER_TX), LeashError::OverDailyLimit);
+    assert_leash_err(pay(&mut env, 1), LeashError::OverDailyLimit);
+}
+
+#[test]
+fn rolling_limit_frees_spend_only_after_24h() {
+    let mut env = setup();
+    // Payment at the very end of an hour: the strictest case for hourly slots.
+    let t = (now(&env.svm).div_euclid(HOUR_SECONDS) + 3) * HOUR_SECONDS + HOUR_SECONDS - 1;
+    set_time(&mut env.svm, t);
+    pay(&mut env, PER_TX).unwrap();
+    pay(&mut env, PER_TX).unwrap();
+    pay(&mut env, DAILY - 2 * PER_TX).unwrap();
+
+    for offset in [1, HOUR_SECONDS, 12 * HOUR_SECONDS, DAY_SECONDS - 1, DAY_SECONDS] {
+        set_time(&mut env.svm, t + offset);
+        assert_leash_err(pay(&mut env, 1), LeashError::OverDailyLimit);
     }
-    let res = send(&mut env.svm, pay_ix(&env.agent.pubkey(), &env.leash, &env.recipient, PER_TX), &[&env.agent]);
-    assert_leash_err(res, LeashError::OverDailyLimit);
+    // Hourly slots free the spend at the next full hour after 24h (here: 24h + 1s).
+    set_time(&mut env.svm, t + DAY_SECONDS + 1);
+    pay(&mut env, PER_TX).unwrap();
+}
 
-    // One second before 24h: still blocked.
-    advance_time(&mut env.svm, DAY_SECONDS - 1);
-    let res = send(&mut env.svm, pay_ix(&env.agent.pubkey(), &env.leash, &env.recipient, PER_TX), &[&env.agent]);
-    assert_leash_err(res, LeashError::OverDailyLimit);
+#[test]
+fn rolling_limit_counts_payments_individually() {
+    let mut env = setup();
+    let t0 = (now(&env.svm).div_euclid(HOUR_SECONDS) + 1) * HOUR_SECONDS;
+    set_time(&mut env.svm, t0);
+    pay(&mut env, PER_TX).unwrap(); // 0.4 at 0h
+    set_time(&mut env.svm, t0 + 12 * HOUR_SECONDS);
+    pay(&mut env, PER_TX).unwrap(); // 0.4 at 12h
+    set_time(&mut env.svm, t0 + 20 * HOUR_SECONDS);
+    pay(&mut env, DAILY - 2 * PER_TX).unwrap(); // 0.2 at 20h: 1.0 in the last 24h
 
-    // Exactly 24h: the window resets and the payment goes through.
-    advance_time(&mut env.svm, 1);
-    send(&mut env.svm, pay_ix(&env.agent.pubkey(), &env.leash, &env.recipient, PER_TX), &[&env.agent]).unwrap();
+    // After the first payment left the window, exactly its 0.4 is available again.
+    set_time(&mut env.svm, t0 + 25 * HOUR_SECONDS);
+    assert_leash_err(pay(&mut env, PER_TX + 1), LeashError::OverTxLimit);
+    pay(&mut env, PER_TX).unwrap();
+    assert_leash_err(pay(&mut env, 1), LeashError::OverDailyLimit);
+    assert_eq!(read_leash(&env).spent_today, DAILY);
+}
+
+#[test]
+fn rolling_limit_holds_in_every_24h_period_random_schedule() {
+    let mut env = setup();
+    send(&mut env.svm, deposit_ix(&env.owner.pubkey(), &env.leash, 40 * SOL), &[&env.owner]).unwrap();
+    let mut seed: u64 = 0x5eed_1ea5;
+    let mut next = |m: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % m
+    };
+    let mut accepted: Vec<(i64, u64)> = Vec::new();
+    let (mut blocked, mut total) = (0, 0u64);
+    for _ in 0..400 {
+        let dt = next(3 * HOUR_SECONDS as u64) as i64;
+        let current = now(&env.svm);
+        set_time(&mut env.svm, current + dt);
+        let amount = SOL / 100 + next(PER_TX - SOL / 100);
+        match pay(&mut env, amount) {
+            Ok(_) => {
+                let t = now(&env.svm);
+                accepted.push((t, amount));
+                total += amount;
+                // Every 24h period that ends now (and so every 24h period at all, since this
+                // check runs at each payment) stays within the daily limit.
+                let window: u64 = accepted.iter().filter(|(ts, _)| *ts > t - DAY_SECONDS).map(|(_, a)| a).sum();
+                assert!(window <= DAILY, "spent {window} in 24h at t={t}");
+                let inclusive: u64 = accepted.iter().filter(|(ts, _)| *ts >= t - DAY_SECONDS).map(|(_, a)| a).sum();
+                assert!(inclusive <= DAILY, "spent {inclusive} in a closed 24h period at t={t}");
+            }
+            Err(e) => {
+                assert!(e.contains(&format!("Custom({})", ERROR_CODE_OFFSET + LeashError::OverDailyLimit as u32)), "{e}");
+                blocked += 1;
+            }
+        }
+    }
+    // The schedule really pushed against the limit, and spending continued across many days.
+    assert!(blocked > 20, "only {blocked} payments were blocked");
+    assert!(total > 10 * DAILY, "only {total} lamports spent in total");
+}
+
+// ---------- upgrading leashes created with the previous layout ----------
+
+const LEGACY_LEN: usize = 8 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + (4 + 32 * 10) + 1;
+
+// Writes a leash account in the previous layout (no rolling-limit slots).
+fn put_legacy_leash(env: &mut Env, allow: &[Pubkey], spent: u64, window_start: i64) {
+    let bump = Pubkey::find_program_address(
+        &[LEASH_SEED, env.owner.pubkey().as_ref(), env.agent.pubkey().as_ref()], &leash::id()).1;
+    let mut data = Leash::DISCRIMINATOR.to_vec();
+    data.extend_from_slice(env.owner.pubkey().as_ref());
+    data.extend_from_slice(env.agent.pubkey().as_ref());
+    data.extend_from_slice(&DAILY.to_le_bytes());
+    data.extend_from_slice(&PER_TX.to_le_bytes());
+    data.extend_from_slice(&spent.to_le_bytes());
+    data.extend_from_slice(&window_start.to_le_bytes());
+    data.push(0);
+    data.extend_from_slice(&(allow.len() as u32).to_le_bytes());
+    for k in allow {
+        data.extend_from_slice(k.as_ref());
+    }
+    data.push(bump);
+    data.resize(LEGACY_LEN, 0);
+    let lamports = env.svm.minimum_balance_for_rent_exemption(LEGACY_LEN) + 3 * SOL;
+    env.svm
+        .set_account(env.leash, Account { lamports, data, owner: leash::id(), executable: false, rent_epoch: 0 })
+        .unwrap();
+}
+
+#[test]
+fn legacy_leash_must_be_upgraded_and_keeps_its_spend() {
+    let mut env = setup();
+    let t = now(&env.svm);
+    let recipient = env.recipient;
+    put_legacy_leash(&mut env, &[recipient], 8 * SOL / 10, t - HOUR_SECONDS);
+
+    // Old layout: the agent cannot pay until the owner upgrades.
+    assert_leash_err(pay(&mut env, SOL / 10), LeashError::LeashNeedsUpgrade);
+
+    // Only the owner can upgrade.
+    let res = send(&mut env.svm, upgrade_ix(&env.agent.pubkey(), &env.leash), &[&env.agent]);
+    assert_leash_err(res, LeashError::Unauthorized);
+
+    let spendable_before = balance(&env, &env.leash) - env.svm.minimum_balance_for_rent_exemption(LEGACY_LEN);
+    send(&mut env.svm, upgrade_ix(&env.owner.pubkey(), &env.leash), &[&env.owner]).unwrap();
+    let acc = env.svm.get_account(&env.leash).unwrap();
+    assert_eq!(acc.data.len(), 8 + Leash::INIT_SPACE);
+    let spendable_after = acc.lamports - env.svm.minimum_balance_for_rent_exemption(acc.data.len());
+    assert_eq!(spendable_before, spendable_after, "the owner pays the extra rent");
+
     let s = read_leash(&env);
-    assert_eq!(s.spent_today, PER_TX);
-    assert_eq!(s.window_start, start + DAY_SECONDS);
+    assert_eq!((s.daily_limit, s.per_tx_limit, s.allowlist.clone()), (DAILY, PER_TX, vec![env.recipient]));
+    // 0.8 already spent in the old window is carried over: no burst through the upgrade.
+    assert_leash_err(pay(&mut env, PER_TX), LeashError::OverDailyLimit);
+    pay(&mut env, DAILY - 8 * SOL / 10).unwrap();
+
+    let res = send(&mut env.svm, upgrade_ix(&env.owner.pubkey(), &env.leash), &[&env.owner]);
+    assert_leash_err(res, LeashError::AlreadyUpgraded);
+}
+
+#[test]
+fn legacy_leash_with_full_allowlist_can_be_upgraded_and_closed() {
+    let mut env = setup();
+    let mut allow = vec![env.recipient];
+    allow.extend((0..9).map(|_| Keypair::new().pubkey()));
+    let long_ago = now(&env.svm) - 2 * DAY_SECONDS;
+    put_legacy_leash(&mut env, &allow, 0, long_ago);
+
+    send(&mut env.svm, upgrade_ix(&env.owner.pubkey(), &env.leash), &[&env.owner]).unwrap();
+    assert_eq!(read_leash(&env).allowlist, allow);
+    pay(&mut env, PER_TX).unwrap();
+    let before = balance(&env, &env.owner.pubkey());
+    send(&mut env.svm, close_ix(&env.owner.pubkey(), &env.leash), &[&env.owner]).unwrap();
+    assert!(env.svm.get_account(&env.leash).map_or(true, |a| a.lamports == 0));
+    assert!(balance(&env, &env.owner.pubkey()) > before);
 }

@@ -201,7 +201,7 @@ export default function IntroExperience() {
 
               {chapter === PAY_CHAPTER && (
                 <p className="rise-in tabular mt-5 font-mono text-sm text-green" style={{ animationDelay: "400ms" }}>
-                  {(paid * 0.0267).toFixed(2)} of 0.10 SOL spent today
+                  {(paid * 0.0267).toFixed(2)} of 0.10 SOL spent in the last 24 hours
                 </p>
               )}
 

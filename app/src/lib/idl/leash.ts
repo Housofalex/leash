@@ -379,6 +379,38 @@ export type Leash = {
       ]
     },
     {
+      "name": "upgradeLeash",
+      "discriminator": [
+        226,
+        64,
+        147,
+        201,
+        160,
+        198,
+        143,
+        35
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "leash",
+          "docs": [
+            "yet. Validated by hand: program-owned, Leash discriminator, stored owner == signer, canonical PDA."
+          ],
+          "writable": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "withdraw",
       "discriminator": [
         183,
@@ -511,6 +543,16 @@ export type Leash = {
       "code": 6008,
       "name": "mathOverflow",
       "msg": "A number got too big or too small"
+    },
+    {
+      "code": 6009,
+      "name": "leashNeedsUpgrade",
+      "msg": "This leash uses an older layout: the owner must upgrade it first"
+    },
+    {
+      "code": 6010,
+      "name": "alreadyUpgraded",
+      "msg": "This leash is already upgraded"
     }
   ],
   "types": [
@@ -556,6 +598,19 @@ export type Leash = {
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "hourlySpent",
+            "type": {
+              "array": [
+                "u64",
+                25
+              ]
+            }
+          },
+          {
+            "name": "lastHour",
+            "type": "i64"
           }
         ]
       }
@@ -598,6 +653,11 @@ export type Leash = {
       "name": "daySeconds",
       "type": "i64",
       "value": "86400"
+    },
+    {
+      "name": "hourSeconds",
+      "type": "i64",
+      "value": "3600"
     },
     {
       "name": "leashSeed",

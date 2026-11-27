@@ -11,7 +11,7 @@ const AUDIENCE = [
 ];
 
 const RULES = [
-  { name: "Daily limit", text: "The most the agent can spend in 24 hours. The window resets on its own." },
+  { name: "Daily limit", text: "The most the agent can spend in any 24 hours. The limit rolls: there is no reset moment to exploit." },
   { name: "Limit per payment", text: "A cap on any single payment, so one mistake stays small." },
   { name: "Allowlist", text: "Up to 10 addresses the agent may pay. Everyone else is refused." },
   { name: "Pause switch", text: "One click and the agent can't pay anyone until you unpause." },

@@ -7,7 +7,7 @@ import type { AgentEntry } from "@/lib/agentRegistry";
 import ActivityLog, { type LogEntry } from "./ActivityLog";
 import AgentPanel, { type PayReport, type PayResult } from "./AgentPanel";
 import { BlockedNotice, blockSentence } from "./LeashStage";
-import { effectiveSpent, remainingToday, resetTime, spendable, tension, type LeashState } from "./LeashStatus";
+import { nextRelease, remaining24h, spendable, spentLast24h, tension, type LeashState } from "./LeashStatus";
 import RulesForm, { type Rules } from "./RulesForm";
 import { Address, Button, Field, Row, Section } from "./ui";
 
@@ -29,6 +29,7 @@ type Props = {
     deposit: (sol: string) => void;
     withdraw: (sol: string) => void;
     close: () => void;
+    upgrade: () => void;
     fundFees: () => void;
   };
   onAgentResult: (report: PayReport) => void;
@@ -54,7 +55,8 @@ export default function AgentDetail(p: Props) {
   const dot = <span className="inline-block h-3 w-3 shrink-0 rounded-full" style={{ background: agent.color }} aria-hidden="true" />;
 
   const spentPct = leash ? Math.round(tension(leash) * 100) : 0;
-  const reset = leash ? resetTime(leash) : null;
+  const release = leash ? nextRelease(leash) : null;
+  const clock = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   return (
     <section aria-label={`Agent ${agent.name}`} className="overflow-hidden rounded-3xl border border-line">
@@ -94,12 +96,27 @@ export default function AgentDetail(p: Props) {
             sentence={`${agent.name}: ${blockSentence(p.lastReport.blocked.name, {
               amount: p.lastReport.amountSol,
               perTx: lamportsToSol(leash.account.perTxLimit),
-              remaining: lamportsToSol(remainingToday(leash)),
+              remaining: lamportsToSol(remaining24h(leash)),
               recipient: shortAddress(p.lastReport.recipient),
             })}`}
             signature={p.lastReport.signature}
             onClose={p.onDismissReport}
           />
+        )}
+
+        {leash?.legacy && (
+          <div role="alert" className="rounded-2xl border border-[#ffb547]/60 bg-[#ffb547]/10 p-5">
+            <p className="text-lg font-semibold">Upgrade {agent.name}&apos;s leash</p>
+            <p className="mt-1 max-w-prose text-sm text-muted">
+              Leash now enforces a rolling 24-hour limit: {agent.name} can never spend more than the daily limit in any
+              24 hours. This leash was created before that change, so {agent.name} cannot pay until it is upgraded.
+              Upgrading keeps its rules and SOL and costs about 0.0015 SOL of extra rent. Alternatively, close it and create a new one.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Button onClick={actions.upgrade} disabled={busy}>Upgrade leash</Button>
+              <Button variant="quiet" onClick={actions.close} disabled={busy}>Close and recreate instead</Button>
+            </div>
+          </div>
         )}
 
         {!leash ? (
@@ -122,10 +139,10 @@ export default function AgentDetail(p: Props) {
           </div>
         ) : (
           <>
-            {/* Today at a glance */}
+            {/* At a glance */}
             <div className="grid gap-4 sm:grid-cols-3">
               <Stat label={`${agent.name} can spend`} value={`${lamportsToSol(spendable(leash))} SOL`} />
-              <Stat label="Spent today" value={`${lamportsToSol(effectiveSpent(leash))} of ${lamportsToSol(leash.account.dailyLimit)} SOL`} />
+              <Stat label="Spent in the last 24 hours" value={`${lamportsToSol(spentLast24h(leash))} of ${lamportsToSol(leash.account.dailyLimit)} SOL`} />
               <Stat label="Status" value={leash.account.paused ? <span className="text-danger">Paused</span> : "Active"} />
             </div>
             <div>
@@ -133,7 +150,8 @@ export default function AgentDetail(p: Props) {
                 <div className="h-full rounded-full transition-[width]" style={{ width: `${spentPct}%`, background: agent.color }} />
               </div>
               <p className="mt-2 text-xs text-muted">
-                {spentPct}% of today&apos;s budget used{reset ? `, resets at ${reset.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}.
+                {spentPct}% of the rolling 24-hour limit used.
+                {release && !leash.legacy ? ` Next ${lamportsToSol(release.amount)} SOL frees up at ${clock(release.at)}.` : ""}
               </p>
             </div>
 

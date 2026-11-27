@@ -5,7 +5,7 @@ import { Keypair, type PublicKey } from "@solana/web3.js";
 import { useState, type FormEvent } from "react";
 import { friendlyError, lamportsToSol, shortAddress, solToLamports, type LeashErrorInfo } from "@/lib/leash";
 import type { PaymentIntent } from "@/lib/parseRequest";
-import { paymentWarnings, remainingToday as remainingTodayOf, type LeashState } from "./LeashStatus";
+import { paymentWarnings, remaining24h, type LeashState } from "./LeashStatus";
 import { Button, Section, TxLink } from "./ui";
 import { useOwnerSession } from "./useOwnerSession";
 
@@ -86,7 +86,7 @@ export default function AgentPanel({ agent, leash, aiEnabled, onResult, payOverr
 
   // --- Rule tests: each attempt is expected to be rejected on-chain ---
   const perTx = leash.account.perTxLimit;
-  const remainingToday = remainingTodayOf(leash);
+  const remaining24hLeft = remaining24h(leash);
   const firstAllowed = leash.account.allowlist[0]?.toBase58();
   const overAmount = lamportsToSol(perTx.add(solToLamports("0.01")));
 
@@ -97,10 +97,10 @@ export default function AgentPanel({ agent, leash, aiEnabled, onResult, payOverr
     pay(to, overAmount, `Overspend: ${overAmount} SOL`);
   }
   function tryOverDaily() {
-    // Within the per-tx limit but above what is left today.
+    // Within the per-tx limit but above what is left in the rolling 24-hour window.
     const amount = lamportsToSol(perTx);
-    say({ kind: "you", text: `Test: pay ${amount} SOL with only ${lamportsToSol(remainingToday)} SOL left today.` });
-    pay(firstAllowed!, amount, `Over today's limit: ${amount} SOL`);
+    say({ kind: "you", text: `Test: pay ${amount} SOL with only ${lamportsToSol(remaining24hLeft)} SOL left in the last 24 hours.` });
+    pay(firstAllowed!, amount, `Over the 24-hour limit: ${amount} SOL`);
   }
   function tryStranger() {
     // Small payment to a random address not on the allowlist.
@@ -170,18 +170,18 @@ export default function AgentPanel({ agent, leash, aiEnabled, onResult, payOverr
         <div className="flex flex-wrap gap-3">
           <Button variant="danger" onClick={tryOverspend} disabled={busy !== null}>Try to overspend</Button>
           <Button variant="quiet" onClick={tryStranger} disabled={busy !== null}>Pay a stranger</Button>
-          <Button variant="quiet" onClick={tryOverDaily} disabled={busy !== null || !firstAllowed || remainingToday.gte(perTx)}>
-            Go over today&apos;s limit
+          <Button variant="quiet" onClick={tryOverDaily} disabled={busy !== null || !firstAllowed || remaining24hLeft.gte(perTx)}>
+            Go over the 24-hour limit
           </Button>
         </div>
         <ul className="mt-3 space-y-1 text-sm text-muted">
           <li><span className="text-fg">Try to overspend</span> sends {overAmount} SOL, just over the {lamportsToSol(perTx)} SOL per-payment limit.</li>
           <li><span className="text-fg">Pay a stranger</span> sends 0.001 SOL to an address that isn&apos;t on your allowlist.</li>
           <li>
-            <span className="text-fg">Go over today&apos;s limit</span>{" "}
-            {firstAllowed && remainingToday.gte(perTx)
-              ? `unlocks when less than ${lamportsToSol(perTx)} SOL is left today (${lamportsToSol(remainingToday)} SOL now).`
-              : "sends a full-size payment when there isn't enough left today."}
+            <span className="text-fg">Go over the 24-hour limit</span>{" "}
+            {firstAllowed && remaining24hLeft.gte(perTx)
+              ? `unlocks when less than ${lamportsToSol(perTx)} SOL is left in the last 24 hours (${lamportsToSol(remaining24hLeft)} SOL now).`
+              : "sends a full-size payment when there isn't enough left in the last 24 hours."}
           </li>
           <li>To see <span className="text-fg">Paused</span>, pause the agent above the leash, then try any payment.</li>
         </ul>

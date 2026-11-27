@@ -11,7 +11,7 @@ export type StageProps = {
   event?: LeashEvent | null;
   vault: { title: string; value: ReactNode };
   agent: { title: string; value: ReactNode };
-  cordText: ReactNode;        // e.g. "0.03 of 0.10 SOL spent today"
+  cordText: ReactNode;        // e.g. "0.03 of 0.10 SOL spent in the last 24 hours"
   caption?: ReactNode;        // last thing that happened
   notice?: ReactNode;         // e.g. <BlockedNotice/>
   topRight?: ReactNode;       // e.g. the pause button
@@ -56,7 +56,7 @@ export function blockSentence(name: string, ctx: { amount?: string; perTx?: stri
     case "OverTxLimit":
       return `One payment can be at most ${ctx.perTx ?? "the per-payment limit"} SOL${ctx.amount ? `, and the agent tried to send ${ctx.amount} SOL` : ""}.`;
     case "OverDailyLimit":
-      return `Only ${ctx.remaining ?? "a little"} SOL is left for today${ctx.amount ? `, and the agent tried to send ${ctx.amount} SOL` : ""}.`;
+      return `Only ${ctx.remaining ?? "a little"} SOL is left in the last 24 hours${ctx.amount ? `, and the agent tried to send ${ctx.amount} SOL` : ""}.`;
     case "RecipientNotAllowed":
       return `${ctx.recipient ?? "That address"} is not on your allowlist, so the agent can't pay it.`;
     case "Paused":

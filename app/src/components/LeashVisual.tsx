@@ -9,7 +9,7 @@ export type LeashEvent = { id: number; kind: "pay" | "block" };
 
 type Props = {
   mode: "live" | "loose" | "none"; // live = real leash; loose = no wallet yet; none = no leash yet
-  tension: number;                  // 0 = nothing spent today, 1 = daily limit used up
+  tension: number;                  // 0 = nothing spent in the last 24 hours, 1 = daily limit used up
   paused?: boolean;
   event?: LeashEvent | null;        // change its id to play an animation
   label: string;                    // what screen readers hear

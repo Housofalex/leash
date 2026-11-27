@@ -373,6 +373,38 @@
       ]
     },
     {
+      "name": "upgrade_leash",
+      "discriminator": [
+        226,
+        64,
+        147,
+        201,
+        160,
+        198,
+        143,
+        35
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "leash",
+          "docs": [
+            "yet. Validated by hand: program-owned, Leash discriminator, stored owner == signer, canonical PDA."
+          ],
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "withdraw",
       "discriminator": [
         183,
@@ -505,6 +537,16 @@
       "code": 6008,
       "name": "MathOverflow",
       "msg": "A number got too big or too small"
+    },
+    {
+      "code": 6009,
+      "name": "LeashNeedsUpgrade",
+      "msg": "This leash uses an older layout: the owner must upgrade it first"
+    },
+    {
+      "code": 6010,
+      "name": "AlreadyUpgraded",
+      "msg": "This leash is already upgraded"
     }
   ],
   "types": [
@@ -550,6 +592,19 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "hourly_spent",
+            "type": {
+              "array": [
+                "u64",
+                25
+              ]
+            }
+          },
+          {
+            "name": "last_hour",
+            "type": "i64"
           }
         ]
       }
@@ -592,6 +647,11 @@
       "name": "DAY_SECONDS",
       "type": "i64",
       "value": "86400"
+    },
+    {
+      "name": "HOUR_SECONDS",
+      "type": "i64",
+      "value": "3600"
     },
     {
       "name": "LEASH_SEED",

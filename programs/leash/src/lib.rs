@@ -55,4 +55,9 @@ pub mod leash {
     pub fn close_leash(ctx: Context<CloseLeash>) -> Result<()> {
         crate::instructions::close_leash::handle_close_leash(ctx)
     }
+
+    // Resizes a leash created with the previous layout to add the rolling-limit slots.
+    pub fn upgrade_leash(ctx: Context<UpgradeLeash>) -> Result<()> {
+        crate::instructions::upgrade_leash::handle_upgrade_leash(ctx)
+    }
 }
