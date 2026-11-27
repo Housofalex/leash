@@ -31,6 +31,7 @@ const ANCHOR_Y = 0.05;
 const ROPE_POINTS = 30;
 const TUBE_SEGMENTS = 72;
 const RADIAL = 10;
+const GLOW_RADIAL = 10;
 const PURPLE = new Color("#9945ff");
 const GREEN = new Color("#14f195");
 const DANGER = new Color("#ff4d6a");
@@ -43,6 +44,8 @@ function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+const UP = new Vector3(0, 1, 0);
 
 const DEFAULT_SHOT: Shot = { pos: [0, 0.9, 7.2], look: [0, -0.1, 0] };
 
@@ -65,6 +68,10 @@ export default function LeashScene(props: LeashSceneProps) {
   const { camera, size } = useThree();
   const agentRef = useRef<Group>(null);
   const headRef = useRef<Group>(null);
+  const vaultRing = useRef<Mesh>(null);
+  const agentRing = useRef<Mesh>(null);
+  const clipA = useRef<Group>(null);
+  const clipB = useRef<Group>(null);
   const ropeMesh = useRef<Mesh>(null);
   const glowMesh = useRef<Mesh>(null);
   const tokenRefs = useRef<(Mesh | null)[]>([]);
@@ -171,24 +178,44 @@ export default function LeashScene(props: LeashSceneProps) {
     if (agentRef.current) agentRef.current.position.set(s.agentX, floatY, 0);
     if (headRef.current) headRef.current.rotation.z = reduced ? 0 : -s.agentV * 0.02;
 
-    // Rope end: grows from the vault toward the collar while attaching.
+    // Rope ends are read from the actual ring meshes, so they follow every movement,
+    // tilt and float of the vault and agent exactly.
+    const start = vaultAnchor.clone();
     const collar = collarAt(s.agentX, floatY);
-    const end = vaultAnchor.clone().lerp(collar, s.attach);
+    if (vaultRing.current) { vaultRing.current.updateWorldMatrix(true, false); vaultRing.current.getWorldPosition(start); }
+    if (agentRing.current) { agentRing.current.updateWorldMatrix(true, false); agentRing.current.getWorldPosition(collar); }
+    const end = start.clone().lerp(collar, s.attach);
     // While the snap is pulling, the rope is never longer than the gap: it stays straight and taut.
-    const gap = vaultAnchor.distanceTo(end);
+    const gap = start.distanceTo(end);
     const snapping = s.snapAt >= 0 && s.clock - s.snapAt > 0.3 && s.clock - s.snapAt < 1.4;
     const ropeLen = s.attach < 0.999 ? Math.max(0.05, gap * 1.05) : snapping ? Math.min(s.length, gap * 0.995) : s.length;
     s.rope.length = ropeLen;
-    s.rope.step(dt, vaultAnchor, end);
+    s.rope.step(dt, start, end);
+
+    // Clips: a metal sleeve + cap on each rope end, aligned with the rope and overlapping
+    // the ring, so the open tube end is never visible from any angle.
+    const pts = s.rope.points;
+    const placeClip = (g: Group | null, at: Vector3, toward: Vector3) => {
+      if (!g) return;
+      const dir = toward.clone().sub(at);
+      if (dir.lengthSq() < 1e-8) dir.set(1, 0, 0);
+      dir.normalize();
+      g.position.copy(at);
+      g.quaternion.setFromUnitVectors(UP, dir);
+    };
+    placeClip(clipA.current, start, pts[Math.min(2, pts.length - 1)]);
+    placeClip(clipB.current, end, pts[Math.max(0, pts.length - 3)]);
 
     const visible = s.attach > 0.02;
     if (ropeMesh.current && glowMesh.current) {
       ropeMesh.current.visible = visible;
+      if (clipA.current) clipA.current.visible = visible;
+      if (clipB.current) clipB.current.visible = visible;
       glowMesh.current.visible = visible && !low;
       if (visible) {
         const curve = new CatmullRomCurve3(s.rope.points);
         const tube = new TubeGeometry(curve, TUBE_SEGMENTS, 0.06, RADIAL, false);
-        const glow = low ? null : new TubeGeometry(curve, TUBE_SEGMENTS, 0.17, 6, false);
+        const glow = low ? null : new TubeGeometry(curve, TUBE_SEGMENTS, 0.14, GLOW_RADIAL, false);
         const c = new Color();
         const colorBuf = new Float32Array((TUBE_SEGMENTS + 1) * (RADIAL + 1) * 3);
         for (let i = 0; i <= TUBE_SEGMENTS; i++) {
@@ -202,11 +229,14 @@ export default function LeashScene(props: LeashSceneProps) {
         ropeMesh.current.geometry.dispose();
         ropeMesh.current.geometry = tube;
         if (glow) {
-          const gc = new Float32Array((TUBE_SEGMENTS + 1) * 7 * 3);
+          const gc = new Float32Array((TUBE_SEGMENTS + 1) * (GLOW_RADIAL + 1) * 3);
           for (let i = 0; i <= TUBE_SEGMENTS; i++) {
-            c.copy(PURPLE).lerp(GREEN, i / TUBE_SEGMENTS).lerp(DANGER, s.red);
-            for (let j = 0; j <= 6; j++) {
-              const k = (i * 7 + j) * 3;
+            // Additive glow: fading to black at both ends makes it vanish before the clips.
+            const u = i / TUBE_SEGMENTS;
+            const fade = Math.min(1, Math.max(0, (Math.min(u, 1 - u) - 0.07) / 0.25));
+            c.copy(PURPLE).lerp(GREEN, u).lerp(DANGER, s.red).multiplyScalar(fade * fade * (3 - 2 * fade));
+            for (let j = 0; j <= GLOW_RADIAL; j++) {
+              const k = (i * (GLOW_RADIAL + 1) + j) * 3;
               gc[k] = c.r; gc[k + 1] = c.g; gc[k + 2] = c.b;
             }
           }
@@ -303,15 +333,17 @@ export default function LeashScene(props: LeashSceneProps) {
         <pointsMaterial size={0.05} vertexColors transparent opacity={0.6} depthWrite={false} sizeAttenuation />
       </points>
 
-      <Vault doorMat={doorMat} />
+      <Vault doorMat={doorMat} ringRef={vaultRing} />
 
       <group ref={agentRef} position={[AGENT_HOME, 0, 0]}>
         <group ref={headRef}>
-          <Agent eyeMats={eyeMats} tipMat={tipMat} paused={paused} />
+          <Agent eyeMats={eyeMats} tipMat={tipMat} paused={paused} ringRef={agentRing} />
         </group>
       </group>
 
       <mesh ref={ropeMesh} material={ropeMat} />
+      <RopeClip ref={clipA} />
+      <RopeClip ref={clipB} />
       <mesh ref={glowMesh} material={glowMat} />
 
       {[0, 1, 2].map((i) => (
@@ -336,7 +368,7 @@ export default function LeashScene(props: LeashSceneProps) {
 
 type MatRef<T> = React.RefObject<T | null>;
 
-export function Vault({ doorMat, x = VAULT_X }: { doorMat: MatRef<MeshPhysicalMaterial>; x?: number }) {
+export function Vault({ doorMat, x = VAULT_X, ringRef }: { doorMat: MatRef<MeshPhysicalMaterial>; x?: number; ringRef?: MatRef<Mesh> }) {
   return (
     <group position={[x, 0, 0]} rotation={[0, VAULT_TURN, 0]}>
       <RoundedBox args={[1.45, 1.45, 1.1]} radius={0.16} smoothness={4}>
@@ -353,16 +385,16 @@ export function Vault({ doorMat, x = VAULT_X }: { doorMat: MatRef<MeshPhysicalMa
         <boxGeometry args={[0.03, 0.12, 0.02]} />
         <meshBasicMaterial color="#14f195" toneMapped={false} />
       </mesh>
-      <mesh position={[0.78, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[0.1, 0.035, 12, 32]} />
+      <mesh ref={ringRef} position={[0.78, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[0.12, 0.04, 14, 36]} />
         <meshPhysicalMaterial color="#d7d3e8" metalness={1} roughness={0.2} />
       </mesh>
     </group>
   );
 }
 
-export function Agent({ eyeMats, tipMat, paused }: {
-  eyeMats: React.RefObject<(MeshBasicMaterial | null)[]>; tipMat: MatRef<MeshBasicMaterial>; paused: boolean;
+export function Agent({ eyeMats, tipMat, paused, ringRef }: {
+  eyeMats: React.RefObject<(MeshBasicMaterial | null)[]>; tipMat: MatRef<MeshBasicMaterial>; paused: boolean; ringRef?: MatRef<Mesh>;
 }) {
   const eye = useMemo(() => new SphereGeometry(0.085, 20, 20), []);
   return (
@@ -388,9 +420,29 @@ export function Agent({ eyeMats, tipMat, paused }: {
         <sphereGeometry args={[0.07, 16, 16]} />
         <meshBasicMaterial ref={tipMat} color="#9945ff" toneMapped={false} />
       </mesh>
-      <mesh position={[-0.66, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[0.09, 0.03, 12, 32]} />
+      <mesh ref={ringRef} position={[-0.66, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[0.12, 0.04, 14, 36]} />
         <meshPhysicalMaterial color="#d7d3e8" metalness={1} roughness={0.2} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Metal sleeve and cap that hides the rope end inside a ring. Local +Y points along the rope. */
+function RopeClip({ ref }: { ref: React.Ref<Group> }) {
+  return (
+    <group ref={ref} visible={false}>
+      <mesh position={[0, 0.07, 0]}>
+        <cylinderGeometry args={[0.085, 0.085, 0.2, 20]} />
+        <meshPhysicalMaterial color="#d7d3e8" metalness={1} roughness={0.22} />
+      </mesh>
+      <mesh>
+        <sphereGeometry args={[0.085, 20, 14]} />
+        <meshPhysicalMaterial color="#d7d3e8" metalness={1} roughness={0.22} />
+      </mesh>
+      <mesh position={[0, 0.17, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.078, 0.018, 8, 24]} />
+        <meshPhysicalMaterial color="#bfb9d4" metalness={1} roughness={0.3} />
       </mesh>
     </group>
   );
