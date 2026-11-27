@@ -1,0 +1,44 @@
+import type { Metadata } from "next";
+import PageHero from "@/components/site/PageHero";
+
+export const metadata: Metadata = { title: "Roadmap" };
+
+const ITEMS: { title: string; text: string; status: "done" | "next" | "later" }[] = [
+  { status: "done", title: "On-chain rules on devnet", text: "Daily limit, per-payment limit, allowlist and pause, enforced by the Leash program." },
+  { status: "done", title: "Owner dashboard", text: "Create a leash, deposit, withdraw, pause, change rules, with explorer links for every transaction." },
+  { status: "done", title: "Agent with AI request reading", text: "Plain-language payment requests, explained before you confirm. The agent key stays on the server." },
+  { status: "done", title: "Blocked by Leash demo", text: "Rule breaks are rejected on-chain and shown with the exact reason." },
+  { status: "next", title: "Security audit and mainnet", text: "An external review of the program before it handles real money." },
+  { status: "next", title: "SPL tokens like USDC", text: "Limits and payments in stablecoins, not only SOL." },
+  { status: "later", title: "Multiple agents per owner", text: "One place to manage several agents, each with its own leash." },
+  { status: "later", title: "Voice control", text: "Ask the agent to pay, pause it or check spending by voice." },
+  { status: "later", title: "Mobile app", text: "Approve, pause and watch your agents from your phone." },
+];
+
+const LABEL = { done: "Done", next: "Next", later: "Planned" };
+
+export default function RoadmapPage() {
+  return (
+    <main>
+      <PageHero kicker="Roadmap" title={<>Built for the hackathon. <span className="text-gradient">Designed to go further.</span></>}>
+        What works today on Solana devnet, and what is planned next.
+      </PageHero>
+      <section className="mx-auto max-w-4xl px-4 pb-24 sm:px-6">
+        <ol className="relative border-l border-line">
+          {ITEMS.map((it) => (
+            <li key={it.title} className="relative pb-10 pl-8 last:pb-0">
+              <span aria-hidden="true" className={`absolute -left-[7px] top-1.5 h-3.5 w-3.5 rounded-full border-2 border-night ${
+                it.status === "done" ? "bg-green" : it.status === "next" ? "bg-purple" : "bg-line"}`} />
+              <span className={`inline-block rounded-full px-2.5 py-0.5 font-mono text-xs ${
+                it.status === "done" ? "bg-green/10 text-green" : it.status === "next" ? "bg-purple/15 text-[#c4a1ff]" : "bg-line text-muted"}`}>
+                {LABEL[it.status]}
+              </span>
+              <h2 className="mt-2 text-xl font-medium">{it.title}</h2>
+              <p className="mt-1 text-muted">{it.text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </main>
+  );
+}

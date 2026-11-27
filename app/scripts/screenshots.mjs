@@ -14,19 +14,28 @@ const sizes = {
 };
 
 // [file name, path, wait ms before shot, optional action]
+const only = process.argv[4] ? new RegExp(process.argv[4]) : null;
 const shots = [
-  ["landing-start", "/", 3500],
-  ["landing-blocked", "/", 9800],
-  ["app-no-wallet", "/app", 2500],
-  ["app-preview", "/app?preview=1", 2500],
-  ["app-preview-empty", "/app?preview=empty", 2500],
-  ["app-preview-blocked", "/app?preview=1", 1500, async (page) => {
+  ["product", "/product", 1500],
+  ["how-to-use", "/how-to-use", 3000],
+  ["how-to-use-apart", "/how-to-use", 2500, async (page) => {
+    await page.getByRole("button", { name: "Take it apart" }).click();
+    await page.getByRole("button", { name: /^The agent/ }).last().click();
+    await page.waitForTimeout(2000);
+  }],
+  ["roadmap", "/roadmap", 1500],
+  ["legal", "/legal", 1500],
+  ["app-no-wallet", "/app", 3000],
+  ["app-preview", "/app?preview=1", 3500],
+  ["app-preview-blocked", "/app?preview=1", 3000, async (page) => {
+    const tour = page.getByRole("button", { name: "Skip tour" });
+    if (await tour.count()) await tour.click();
     await page.getByRole("button", { name: "Try to overspend" }).click();
     await page.waitForTimeout(2200);
   }],
 ];
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 for (const [sizeName, size] of Object.entries(sizes)) {
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
@@ -37,6 +46,7 @@ for (const [sizeName, size] of Object.entries(sizes)) {
   const page = await context.newPage();
   page.on("pageerror", (err) => console.log(`  page error on ${sizeName}: ${err.message}`));
   for (const [name, path, wait, action] of shots) {
+    if (only && !only.test(name)) continue;
     await page.goto(base + path, { waitUntil: "networkidle" });
     await page.waitForTimeout(wait);
     if (action) await action(page);

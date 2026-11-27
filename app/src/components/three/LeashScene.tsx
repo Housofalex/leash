@@ -336,9 +336,9 @@ export default function LeashScene(props: LeashSceneProps) {
 
 type MatRef<T> = React.RefObject<T | null>;
 
-function Vault({ doorMat }: { doorMat: MatRef<MeshPhysicalMaterial> }) {
+export function Vault({ doorMat, x = VAULT_X }: { doorMat: MatRef<MeshPhysicalMaterial>; x?: number }) {
   return (
-    <group position={[VAULT_X, 0, 0]} rotation={[0, VAULT_TURN, 0]}>
+    <group position={[x, 0, 0]} rotation={[0, VAULT_TURN, 0]}>
       <RoundedBox args={[1.45, 1.45, 1.1]} radius={0.16} smoothness={4}>
         <meshPhysicalMaterial color="#2b2638" metalness={0.65} roughness={0.32} clearcoat={1} />
       </RoundedBox>
@@ -361,7 +361,7 @@ function Vault({ doorMat }: { doorMat: MatRef<MeshPhysicalMaterial> }) {
   );
 }
 
-function Agent({ eyeMats, tipMat, paused }: {
+export function Agent({ eyeMats, tipMat, paused }: {
   eyeMats: React.RefObject<(MeshBasicMaterial | null)[]>; tipMat: MatRef<MeshBasicMaterial>; paused: boolean;
 }) {
   const eye = useMemo(() => new SphereGeometry(0.085, 20, 20), []);
