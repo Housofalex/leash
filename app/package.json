@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "sync-idl": "cp ../target/idl/leash.json src/lib/idl/leash.json && cp ../target/types/leash.ts src/lib/idl/leash.ts"
+    "sync-idl": "cp ../target/idl/leash.json src/lib/idl/leash.json && cp ../target/types/leash.ts src/lib/idl/leash.ts",
+    "smoke:owner": "tsx scripts/owner-smoke-test.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
@@ -32,6 +33,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
