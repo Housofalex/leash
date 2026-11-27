@@ -6,11 +6,11 @@ import { explorerTx, shortAddress } from "@/lib/leash";
 
 // A page section: a heading, optional helper text, and content. No box around it;
 // sections are separated by a thin line instead.
-export function Section({ title, action, intro, children, className = "" }: {
-  title: string; action?: ReactNode; intro?: ReactNode; children: ReactNode; className?: string;
+export function Section({ title, action, intro, children, className = "", tour }: {
+  title: string; action?: ReactNode; intro?: ReactNode; children: ReactNode; className?: string; tour?: string;
 }) {
   return (
-    <section className={`border-t border-line pt-6 ${className}`}>
+    <section data-tour={tour} className={`border-t border-line pt-6 ${className}`}>
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="font-display text-xl font-bold tracking-tight text-fg">{title}</h2>
         {action}
@@ -26,14 +26,14 @@ export function Button({ variant = "primary", className = "", ...props }: Button
   variant?: "primary" | "quiet" | "danger";
 }) {
   const colors = {
-    primary: "bg-green text-night hover:bg-[#e6b65b]",
+    primary: "bg-gradient-sol text-night hover:brightness-110",
     quiet: "border border-line text-fg hover:border-muted",
     danger: "border border-danger/60 text-fg hover:border-danger hover:bg-danger/10",
   }[variant];
   return (
     <button
       {...props}
-      className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors
+      className={`inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors
         disabled:cursor-not-allowed disabled:opacity-40 ${colors} ${className}`}
     />
   );

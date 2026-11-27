@@ -1,8 +1,7 @@
 "use client";
-// The stage: the one raised surface on the page. It holds the leash visual, the labels
-// under the vault / cord / agent, a caption line, and the "Blocked by Leash" notice.
 import type { ReactNode } from "react";
-import LeashVisual, { type LeashEvent } from "./LeashVisual";
+import Leash3D from "./Leash3D";
+import type { LeashEvent } from "./LeashVisual";
 import { TxLink } from "./ui";
 
 export type StageProps = {
@@ -21,13 +20,14 @@ export type StageProps = {
 
 export default function LeashStage(p: StageProps) {
   return (
-    <div className="relative rounded-2xl border border-line bg-panel px-4 pb-5 pt-4 sm:px-8 sm:pb-7 sm:pt-6">
-      {/* On phones the button sits above the picture; on bigger screens in the corner. */}
-      {p.topRight && <div className="flex justify-end sm:absolute sm:right-6 sm:top-5">{p.topRight}</div>}
-      <LeashVisual mode={p.mode} tension={p.tension} paused={p.paused} event={p.event} label={p.label} />
+    <div data-tour="leash" className="relative overflow-hidden rounded-3xl border border-line bg-panel px-4 pb-5 pt-4 sm:px-8 sm:pb-7 sm:pt-6">
+      <div className="aurora grid-texture pointer-events-none absolute inset-0 opacity-80" />
+      {p.topRight && <div className="relative z-10 flex justify-end sm:absolute sm:right-6 sm:top-5">{p.topRight}</div>}
+      <Leash3D className="relative -mx-4 h-[230px] sm:-mx-8 sm:h-[330px]" mode={p.mode} tension={p.mode === "loose" ? 0 : p.tension}
+        paused={p.paused} event={p.event} label={p.label} shot={{ pos: [0, 0.7, 6.2], look: [0, -0.05, 0] }} />
 
       {/* Labels under the picture: vault (left), cord (middle), agent (right). */}
-      <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-3 px-[4%] sm:grid-cols-3 sm:px-[14%]">
+      <div className="relative mt-1 grid grid-cols-2 gap-x-4 gap-y-3 px-[4%] sm:grid-cols-3 sm:px-[14%]">
         <div className="sm:col-start-1 sm:row-start-1">
           <div className="text-sm text-muted">{p.vault.title}</div>
           <div className="tabular font-mono text-lg text-fg sm:text-xl">{p.vault.value}</div>
@@ -42,7 +42,7 @@ export default function LeashStage(p: StageProps) {
       </div>
 
       {/* aria-live: screen readers announce new captions and blocks */}
-      <div aria-live="polite">
+      <div aria-live="polite" className="relative">
         {p.notice}
         {!p.notice && p.caption && <p className="mt-4 text-center text-sm text-muted">{p.caption}</p>}
       </div>

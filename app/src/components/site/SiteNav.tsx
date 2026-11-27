@@ -41,7 +41,7 @@ export default function SiteNav() {
           ))}
         </ul>
         <div className="flex items-center gap-2">
-          {inApp ? <WalletButton /> : (
+          {inApp ? <span data-tour="wallet"><WalletButton /></span> : (
             <Link href="/app" className="hidden h-10 items-center rounded-full bg-gradient-sol px-5 text-sm font-medium text-night transition-transform hover:scale-[1.03] sm:inline-flex">
               Open app
             </Link>

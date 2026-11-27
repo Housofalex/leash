@@ -20,6 +20,7 @@ import { WalletButton } from "./site/WalletButton";
 import LeashStage, { BlockedNotice, blockSentence } from "./LeashStage";
 import { effectiveSpent, resetTime, spendable, tension, type LeashState } from "./LeashStatus";
 import type { LeashEvent } from "./LeashVisual";
+import GuidedTour, { readTourSeen } from "./GuidedTour";
 import RulesForm, { type Rules } from "./RulesForm";
 import { Address, Button, Field, Row, Section } from "./ui";
 
@@ -53,6 +54,19 @@ export default function Dashboard() {
   // What the leash shows: the last event (payment / block) and the current notice.
   const [leashEvent, setLeashEvent] = useState<LeashEvent | null>(null);
   const [lastReport, setLastReport] = useState<PayReport | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+
+  // First visit: open the guided tour once the page has settled.
+  useEffect(() => {
+    const t = setTimeout(() => { if (!readTourSeen()) setTourOpen(true); }, 900);
+    return () => clearTimeout(t);
+  }, []);
+  const tour = <GuidedTour open={tourOpen} onClose={() => setTourOpen(false)} />;
+  const tourLink = (
+    <button onClick={() => setTourOpen(true)} className="text-sm text-muted underline underline-offset-2 hover:text-fg">
+      Show the tour again
+    </button>
+  );
 
   // Add a line to the activity list (newest on top).
   const addLog = useCallback((entry: Omit<LogEntry, "id" | "time">) => {
@@ -197,7 +211,9 @@ export default function Dashboard() {
           </p>
           <div className="mt-5"><WalletButton /></div>
           {agentError && <p className="mt-4 text-sm text-danger">{agentError}</p>}
+          <div className="mt-6">{tourLink}</div>
         </section>
+        {tour}
       </div>
     );
   }
@@ -270,7 +286,7 @@ export default function Dashboard() {
 
       {/* 2a. NO LEASH YET: one clear next step */}
       {leash === null && (
-        <section className="grid gap-10 lg:grid-cols-3">
+        <section data-tour="rules" className="grid gap-10 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <h1 className="font-display text-2xl font-bold tracking-tight">Put your agent on a leash</h1>
             <p className="mt-2 max-w-prose text-muted">
@@ -315,7 +331,7 @@ export default function Dashboard() {
           </div>
 
           <aside className="space-y-10">
-            <Section title="Rules" action={
+            <Section title="Rules" tour="rules" action={
               <button onClick={() => setEditingRules((e) => !e)} className="text-sm text-green underline underline-offset-2">
                 {editingRules ? "Cancel" : "Edit"}
               </button>
@@ -373,6 +389,8 @@ export default function Dashboard() {
 
       {/* 3. ACTIVITY */}
       <ActivityLog entries={log} />
+      <div>{tourLink}</div>
+      {tour}
     </div>
   );
 }

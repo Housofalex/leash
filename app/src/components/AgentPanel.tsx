@@ -126,7 +126,7 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
 
   return (
     <div className="space-y-10">
-      <Section title="Ask your agent"
+      <Section title="Ask your agent" tour="ask"
         intro={aiEnabled ? "Claude reads your request and explains it. Nothing is paid until you confirm."
           : "A simple reader finds the amount and address (add an Anthropic key to use Claude). Nothing is paid until you confirm."}>
         <div className="space-y-3">
@@ -179,7 +179,7 @@ export default function AgentPanel({ owner, leash, aiEnabled, onResult, payOverr
         {busy && <p className="mt-2 text-sm text-muted" role="status">{busy}</p>}
       </Section>
 
-      <Section title="Test the leash" intro="Make the agent try to break a rule. Solana refuses, and the leash shows you why.">
+      <Section title="Test the leash" tour="test" intro="Make the agent try to break a rule. Solana refuses, and the leash shows you why.">
         <div className="flex flex-wrap gap-3">
           <Button variant="danger" onClick={tryOverspend} disabled={busy !== null}>Try to overspend</Button>
           <Button variant="quiet" onClick={tryStranger} disabled={busy !== null}>Pay a stranger</Button>
