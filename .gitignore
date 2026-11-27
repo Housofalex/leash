@@ -13,3 +13,12 @@ id.json
 .env
 .env.*
 !.env.example
+
+# AI tool files (kept locally, not tracked)
+CLAUDE.md
+.claude/
+AGENTS.md
+.cursor/
+.cursorrules
+.aider*
+.github/copilot-instructions.md

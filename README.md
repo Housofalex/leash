@@ -1,142 +1,206 @@
 # Leash
 
-**AI agents get a wallet with on-chain spending rules, built on Solana.**
+**On-chain spending rules for AI agents and trading bots on Solana.**
 
-Giving an AI agent a normal wallet is risky: a bug, a prompt injection or a stolen key can drain
-it. Leash puts the agent's money behind rules that are enforced **by a Solana program**, not by
-the agent's own code. Even a buggy or hacked agent cannot break them.
+Leash gives an agent a budget instead of a wallet. The money sits in a program-owned account, and a
+Solana program checks every payment against rules set by the owner. A buggy, prompt-injected or
+compromised agent cannot spend outside those rules, because the agent's own code never enforces them.
 
-The owner (a human) sets the rules. The agent can only pay inside them:
+- **Live demo:** _coming soon_ <!-- add the deployed URL -->
+- **Demo video:** _coming soon_ <!-- add the video URL -->
+- **Program (devnet):** [`qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK`](https://explorer.solana.com/address/qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK?cluster=devnet)
 
-- **Allowlist:** the agent can only pay up to 10 approved addresses.
-- **Per-payment limit:** a cap on any single payment.
-- **Daily limit:** a cap on the total spent per 24-hour window. The window resets on its own.
-- **Pause switch:** the owner can freeze the agent instantly.
-- **Owner-only control:** only the owner can change the rules, withdraw or close. The agent can't.
+---
 
-Every successful payment emits a `PaymentMade` event, so dashboards can audit the agent.
+## The problem
 
-## Deployment (devnet)
+Copy-trading bots and AI agents are only useful if they can act on their own, so they ask for access
+to a wallet. A normal wallet has no limits: whoever holds the key can move everything. A single bug,
+prompt injection or leaked key is enough to drain it. Limits written into the agent's code do not
+help, because that code is exactly what fails.
 
-| | |
-|---|---|
-| Program ID | `qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK` |
-| Explorer | [View on Solana Explorer (devnet)](https://explorer.solana.com/address/qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK?cluster=devnet) |
+## The solution
+
+Leash separates **holding** money from **spending** it:
+
+- The owner's SOL lives in a **vault account** (a PDA) owned by the Leash program. No private key
+  exists for it.
+- The agent gets its **own keypair**. That key can do one thing: ask the program to make a payment.
+- The program validates every payment **on-chain** before any lamports move. If a rule fails, the
+  whole transaction fails.
+- Only the owner can deposit, withdraw, pause, change rules or close the vault.
 
 ## How it works
 
-Each agent has one `Leash` account, a PDA with seeds `["leash", owner, agent]`. It stores the rules
-**and holds the SOL itself**.
+The owner sets four rules per agent:
 
-| Instruction | Signer | What it does |
+| Rule | Effect |
+|---|---|
+| **Daily limit** | Maximum total spend per 24-hour window. The window resets automatically. |
+| **Per-payment limit** | Maximum size of any single payment. |
+| **Allowlist** | Up to 10 recipient addresses. Every other address is refused. |
+| **Pause** | Emergency stop. No payments until the owner unpauses. |
+
+When the agent calls `agent_pay`, the program checks, in order: paused, recipient allowed,
+per-payment limit, daily limit (resetting the window after 24 h), and that the vault stays
+rent-exempt. All arithmetic is checked.
+
+**When a rule is broken**, the instruction returns a specific error (`Paused`,
+`RecipientNotAllowed`, `OverTxLimit`, `OverDailyLimit` or `InsufficientFunds`), the transaction is
+rejected and no SOL leaves the vault. The web app submits agent payments without preflight, so a
+rejected attempt is recorded on-chain and visible on the explorer as proof. Every successful payment
+emits a `PaymentMade` event for auditing.
+
+### Instructions
+
+| Instruction | Signer | Description |
 |---|---|---|
-| `create_leash(agent, daily_limit, per_tx_limit, allowlist)` | owner | Creates the leash with its rules |
-| `deposit(amount)` | owner | Adds SOL (System Program transfer) |
+| `create_leash(agent, daily_limit, per_tx_limit, allowlist)` | owner | Creates the vault PDA with its rules |
+| `deposit(amount)` | owner | Funds the vault via a System Program transfer |
 | `agent_pay(amount)` | agent | Pays an allowlisted recipient if every rule passes |
-| `update_rules(daily_limit, per_tx_limit, allowlist)` | owner | Changes the limits and allowlist |
-| `set_paused(paused)` | owner | Emergency stop on or off |
-| `withdraw(amount)` | owner | Takes SOL back |
-| `close_leash()` | owner | Closes the leash and returns all SOL to the owner |
+| `update_rules(daily_limit, per_tx_limit, allowlist)` | owner | Replaces limits and allowlist |
+| `set_paused(paused)` | owner | Pauses or resumes the agent |
+| `withdraw(amount)` | owner | Withdraws SOL, never below the rent-exempt minimum |
+| `close_leash()` | owner | Closes the vault and returns all SOL to the owner |
 
-**Safety details:** checked math everywhere, and `agent_pay` and `withdraw` never take the account
-below its rent-exempt minimum.
+## Architecture
 
-**Errors:** `Paused`, `RecipientNotAllowed`, `OverTxLimit`, `OverDailyLimit`, `Unauthorized`,
-`AllowlistTooLong`, `InvalidLimits`, `InsufficientFunds`, `MathOverflow`.
-
-## Run the tests
-
-The tests run the compiled program inside [LiteSVM](https://github.com/LiteSVM/litesvm), an
-in-memory Solana VM, so you don't need a validator.
-
-Requirements: Rust 1.89.0 (picked up from `rust-toolchain.toml`), Solana CLI 3.x and Anchor CLI 1.x.
-
-```bash
-anchor build   # compiles the program to target/deploy/leash.so
-cargo test     # runs the LiteSVM tests in programs/leash/tests/
+```
+ Owner (Phantom)                     Agent server (Next.js API routes)
+      |  create / deposit / rules /       |  POST /api/agent/understand  -> Anthropic API (request -> payment)
+      |  pause / withdraw / close          |  POST /api/agent/pay         -> signs agent_pay with the agent key
+      v                                    v
+ +----------------------------------------------------------------------+
+ |  Leash program (Anchor, Solana devnet)                               |
+ |  Leash PDA  seeds = ["leash", owner, agent]                          |
+ |  owner, agent, daily_limit, per_tx_limit, spent_today, window_start, |
+ |  paused, allowlist[<=10], bump   +   the vault's lamports            |
+ +----------------------------------------------------------------------+
 ```
 
-The tests cover:
-- the full lifecycle (create, deposit, pay, update, pause, withdraw, close)
-- every `agent_pay` failure: paused, recipient not allowed, over the per-payment limit, over the
-  daily limit, below the rent minimum, wrong signer
-- invalid rules on create and update
-- only the owner can change rules, pause, deposit or close
-- the agent cannot withdraw
-- the 24h reset (still blocked 1 second before 24h, allowed at exactly 24h)
+- **Solana program** (`programs/leash/`): Anchor program. One PDA per owner/agent pair stores the
+  rules and holds the SOL. Deposits use a System Program CPI; payouts adjust lamports directly
+  because the program owns the account.
+- **Web app** (`app/`): Next.js site with a 3D scroll-driven intro, product pages and the owner
+  dashboard. Owner actions are signed in Phantom and sent through the Anchor client.
+- **Agent** (`app/src/app/api/agent/`): server-side routes. The agent keypair is loaded from a path
+  outside the repository and never reaches the browser. A natural-language request is turned into a
+  structured payment intent by Claude (Anthropic API) with schema-validated output; the server then
+  checks that the recipient address appears verbatim in the request. The owner confirms before the
+  agent signs. Without an API key, a deterministic parser is used instead.
 
-## Web app (`app/`)
+## Tech stack
 
-A Next.js + TypeScript + Tailwind app (dark, works on phones) on top of the program. The landing
-page (`/`) plays a short demo of the leash; the dashboard is at `/app`. The centerpiece is a live
-leash: your vault and the agent joined by a cord that tightens as today's budget is used, carries
-each payment, and snaps tight when a rule blocks the agent.
+| Layer | Technology |
+|---|---|
+| Program | Rust, Anchor 1.1, Solana (devnet) |
+| Tests | LiteSVM (in-process Solana VM), Rust |
+| Web | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| 3D | three.js, React Three Fiber, drei (Verlet rope simulation, no physics engine) |
+| Wallet | Solana Wallet Adapter (Phantom), `@solana/web3.js`, `@anchor-lang/core` |
+| Agent | Anthropic API (`claude-haiku-4-5`, structured outputs) via `@anthropic-ai/sdk` |
+| Fonts | Geist and Geist Mono, self-hosted through `next/font` |
 
-- **Owner dashboard** (Phantom, devnet only): create a Leash, deposit/withdraw, pause/unpause,
-  update rules, close, and a live status (balance, spent today, limits, allowlist). Every
-  transaction links to the devnet explorer.
-- **Agent panel:** type a request like `pay 0.05 SOL to <address> for hosting`. The agent reads it
-  (with Claude `claude-haiku-4-5` if `ANTHROPIC_API_KEY` is set, otherwise a simple text reader),
-  explains it, and pays only after you confirm. The server signs `agent_pay` with the agent's key;
-  the key never reaches the browser.
-- **Demo:** "Try to overspend" makes the agent break a rule. The program rejects the transaction
-  on-chain and the app shows **Blocked by Leash** with the reason (`OverTxLimit`,
-  `OverDailyLimit`, `RecipientNotAllowed`, `Paused`) and the rejected transaction on the explorer.
+Privacy: no analytics, no cookies, no third-party requests at runtime. The only browser storage is a
+local flag that remembers whether the dashboard tour was seen.
 
-### Run it
+## Getting started
+
+### Prerequisites
+
+- Rust 1.89.0 (pinned in `rust-toolchain.toml`), Solana CLI 3.x, Anchor CLI 1.x
+- Node.js 20+ and npm
+- Phantom wallet set to **Devnet** (Settings > Developer settings > Testnet mode)
+
+### Program: build and test
+
+```bash
+anchor build      # compiles the program and generates the IDL
+cargo test        # runs the LiteSVM tests in programs/leash/tests/
+```
+
+The tests cover the full lifecycle, every `agent_pay` failure (paused, recipient not allowed, over
+the per-payment limit, over the daily limit, below rent minimum, wrong signer), invalid rules,
+owner-only access, and the 24-hour window boundary.
+
+To deploy your own copy: `anchor deploy --provider.cluster devnet`, then update the program ID in
+`Anchor.toml` and `programs/leash/src/lib.rs`.
+
+### Web app: run
 
 ```bash
 cd app
 npm install
-cp .env.example .env.local   # then fill it in (see below)
-npm run dev                  # http://localhost:3000 (dashboard: /app)
+cp .env.example .env.local
+npm run dev        # http://localhost:3000, dashboard at /app
 ```
 
-`.env.local` (never committed):
-
-| Variable | What |
-|---|---|
-| `AGENT_KEYPAIR_PATH` | Full path to the agent's keypair file, kept **outside** the repo. Create one with `solana-keygen new -o ~/.config/leash/agent-keypair.json` and send it ~0.1 devnet SOL for fees. |
-| `ANTHROPIC_API_KEY` | Optional. Turns on the AI step. |
-| `NEXT_PUBLIC_RPC_URL` | Optional devnet RPC URL. |
-
-In Phantom, switch to **Devnet** (Settings → Developer Settings → Testnet Mode → Solana Devnet).
-
-### Devnet smoke tests
-
-With the app running, these test the same calls the app makes, on devnet, using your Solana CLI
-wallet as the owner:
+Create and fund an agent keypair outside the repository:
 
 ```bash
-npm run smoke:owner   # create, deposit, update, pause, unpause, withdraw, bad rules refused
-npm run smoke:agent   # through /api/agent/pay: all four "Blocked by Leash" reasons
+solana-keygen new -o ~/.config/leash/agent-keypair.json
+solana transfer <AGENT_ADDRESS> 0.1 --allow-unfunded-recipient --url devnet
 ```
+
+`app/.env.local`:
+
+| Variable | Required | Description |
+|---|---|---|
+| `AGENT_KEYPAIR_PATH` | yes | Absolute path to the agent keypair file |
+| `ANTHROPIC_API_KEY` | no | Enables the Claude request reader; without it a simple parser is used |
+| `NEXT_PUBLIC_RPC_URL` | no | Custom devnet RPC endpoint |
 
 After `anchor build`, run `npm run sync-idl` to copy the new IDL into the app.
 
-### Design checks
+### End-to-end tests on devnet
 
-In local development only, `/app?preview=1` (or `?preview=empty`) shows the dashboard with sample
-data, so it can be checked without Phantom. A production build removes this mode completely.
-`node scripts/screenshots.mjs <outDir>` takes desktop and phone screenshots with Playwright
-(needs `npx playwright install chromium` once). Fonts are self-hosted through `next/font`.
+With the dev server running (uses the Solana CLI wallet as owner):
+
+```bash
+npm run smoke:owner   # create, deposit, update, pause, unpause, withdraw, invalid rules rejected
+npm run smoke:agent   # through /api/agent/pay: RecipientNotAllowed, OverTxLimit, Paused, OverDailyLimit
+```
+
+`npm run build` type-checks and builds the app; `npm run lint` runs ESLint.
 
 ## Project layout
 
 ```
-programs/leash/src/
-  lib.rs              # entry points for all instructions
-  state.rs            # Leash account, shared checks, PaymentMade event
-  error.rs            # custom errors
-  constants.rs        # seed, max allowlist size, day length
-  instructions/       # one file per instruction
-programs/leash/tests/
-  test_leash.rs       # LiteSVM tests
-app/                  # Next.js web app
-  src/app/api/agent/  # server routes: agent info, AI reader, agent_pay signer
-  src/components/     # dashboard, agent panel, forms
-  src/lib/            # program helpers + IDL copy
-  scripts/            # devnet smoke tests
+programs/leash/src/          Anchor program
+  lib.rs                     instruction entry points
+  state.rs                   Leash account, rule validation, PaymentMade event
+  error.rs, constants.rs
+  instructions/              one file per instruction
+programs/leash/tests/        LiteSVM tests
+app/src/app/                 pages (/, /product, /how-to-use, /roadmap, /legal, /app) and API routes
+app/src/components/          dashboard, agent panel, intro, site frame
+app/src/components/three/    3D scene, rope simulation, exploded view
+app/src/lib/                 program client helpers, IDL, request parser
+app/scripts/                 devnet smoke tests, screenshot tooling
 ```
 
-Built for the Dev3pack Solana hackathon.
+## Hackathon
+
+Built for the **Dev3pack Solana hackathon**.
+
+Tracks entered: _to be added_ <!-- list the tracks -->
+
+## Roadmap
+
+- [x] On-chain rules on devnet: daily limit, per-payment limit, allowlist, pause
+- [x] Owner dashboard with explorer links for every transaction
+- [x] Agent with natural-language payment requests and owner confirmation
+- [x] On-chain rejection demo ("Blocked by Leash")
+- [x] 3D product site with guided intro
+- [ ] Security audit and mainnet deployment
+- [ ] SPL token support (USDC and other stablecoins)
+- [ ] Multiple agents per owner
+- [ ] Voice control
+- [ ] Mobile app
+
+## License
+
+[MIT](LICENSE) © 2026 Slix
+
+Leash is an independent project built on Solana. It is not affiliated with or endorsed by the Solana
+Foundation. Devnet only; no real funds.
