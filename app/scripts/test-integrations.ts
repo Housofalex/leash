@@ -50,7 +50,7 @@ async function check(name: string, fn: () => Promise<void>) {
     reply = () => new Response(new Uint8Array([9, 9]), { headers: { "content-type": "audio/mpeg" } });
     const audio = await speak("Paid 0.01 SOL.");
     assert.equal(audio.byteLength, 2);
-    assert.match(calls[0].url, /^https:\/\/api\.elevenlabs\.io\/v1\/text-to-speech\/Gubgw9l4dtIoQA9YZHgx\?output_format=mp3_44100_64$/);
+    assert.match(calls[0].url, /^https:\/\/api\.elevenlabs\.io\/v1\/text-to-speech\/QngvLQR8bsLR5bzoa6Vv\?output_format=mp3_44100_64$/);
     assert.deepEqual(JSON.parse(String(calls[0].init.body)), { text: "Paid 0.01 SOL.", model_id: "eleven_flash_v2_5" });
   });
 

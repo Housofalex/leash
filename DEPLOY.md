@@ -36,7 +36,7 @@ Optional:
 | `ANTHROPIC_API_KEY` | Claude reads typed and spoken requests; without it a simple parser is used |
 | `ANTHROPIC_DAILY_LIMIT`, `ANTHROPIC_DAILY_LIMIT_PER_WALLET` | Daily AI caps (defaults 200 / 40) |
 | `ELEVENLABS_API_KEY` | Voice: speech to text and spoken answers |
-| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL` | Voice overrides (defaults `Gubgw9l4dtIoQA9YZHgx`, `scribe_v2`, `eleven_flash_v2_5`) |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL` | Voice overrides (defaults `QngvLQR8bsLR5bzoa6Vv`, `scribe_v2`, `eleven_flash_v2_5`) |
 | `ELEVENLABS_DAILY_LIMIT`, `ELEVENLABS_DAILY_LIMIT_PER_WALLET` | Daily voice caps (defaults 300 / 60) |
 | `FIRECRAWL_API_KEY` | Invoice reading |
 | `FIRECRAWL_DAILY_LIMIT`, `FIRECRAWL_DAILY_LIMIT_PER_WALLET` | Daily invoice caps (defaults 100 / 20) |

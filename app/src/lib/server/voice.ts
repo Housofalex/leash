@@ -3,7 +3,7 @@ import "server-only";
 // ElevenLabs Speech to Text and Text to Speech. The API key stays on the server.
 const API = "https://api.elevenlabs.io/v1";
 const KEY = () => process.env.ELEVENLABS_API_KEY?.trim() ?? "";
-const VOICE_ID = () => process.env.ELEVENLABS_VOICE_ID?.trim() || "Gubgw9l4dtIoQA9YZHgx";
+const VOICE_ID = () => process.env.ELEVENLABS_VOICE_ID?.trim() || "QngvLQR8bsLR5bzoa6Vv";
 const STT_MODEL = () => process.env.ELEVENLABS_STT_MODEL?.trim() || "scribe_v2";
 const TTS_MODEL = () => process.env.ELEVENLABS_TTS_MODEL?.trim() || "eleven_flash_v2_5";
 

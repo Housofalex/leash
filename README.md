@@ -202,7 +202,7 @@ solana transfer <AGENT_ADDRESS> 0.1 --allow-unfunded-recipient --url devnet
 | `SUPABASE_SECRET_KEY` | no | Supabase secret key (`sb_secret_...`) or legacy `service_role` key. Server only |
 | `AGENT_KEYS_ENCRYPTION_KEY` | no (Vercel: yes) | 64 hex characters; stores app-managed agent keys encrypted in Supabase |
 | `ELEVENLABS_API_KEY` | no | Enables the microphone and spoken answers |
-| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL` | no | Defaults `Gubgw9l4dtIoQA9YZHgx`, `scribe_v2`, `eleven_flash_v2_5` |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL` | no | Defaults `QngvLQR8bsLR5bzoa6Vv`, `scribe_v2`, `eleven_flash_v2_5` |
 | `ELEVENLABS_DAILY_LIMIT`, `ELEVENLABS_DAILY_LIMIT_PER_WALLET` | no | Hard daily caps on voice calls (default 300 and 60) |
 | `FIRECRAWL_API_KEY` | no | Enables "Pay an invoice" |
 | `FIRECRAWL_DAILY_LIMIT`, `FIRECRAWL_DAILY_LIMIT_PER_WALLET` | no | Hard daily caps on invoice reads (default 100 and 20) |
