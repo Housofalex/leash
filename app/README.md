@@ -24,3 +24,7 @@ npm run dev                  # http://localhost:3000 (dashboard: /app)
 | `npm run test:db` | Supabase migration in an in-memory Postgres |
 | `npm run test:activity` | Owner-transaction decoding and activity merging |
 | `npm run mock:supabase` / `npm run test:storage` | Storage end to end against a local Supabase stand-in |
+| `npm run test:keys` | Agent key encryption |
+| `npm run test:invoice` | Invoice validation, including prompt-injection cases |
+| `npm run test:integrations` | Requests to ElevenLabs and Firecrawl (stubbed) |
+| `npm run migrate-agent-keys` | Move agent key files into Supabase, encrypted (`-- --dry-run` to preview) |

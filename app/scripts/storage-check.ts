@@ -81,7 +81,9 @@ async function main() {
     for (const kp of [alice, bob]) {
       const owner = kp.publicKey.toBase58();
       for (const table of ["activity", "agent_names", "sessions", "auth_challenges", "managed_agents"]) {
-        await mock("DELETE", `${table}?owner=eq.${owner}`).catch((err) => console.error("cleanup:", err.message));
+        await mock("DELETE", `${table}?owner=eq.${owner}`).catch((err) => {
+          if (!/ 404$/.test(err.message)) console.error("cleanup:", err.message);
+        });
       }
     }
   }
@@ -148,7 +150,8 @@ async function run(alice: Keypair, bob: Keypair, agentA: string, agentB: string)
     const created = await call("POST", "/api/agents", {}, a.token);
     assert.equal(created.status, 200, JSON.stringify(created.data));
     const address = created.data.address as string;
-    const rows = await mock<{ owner: string; secret_enc: string }[]>("GET", `managed_agents?select=owner,secret_enc&address=eq.${address}`);
+    // A missing table (second migration not run yet) means the app uses the file key store.
+    const rows = await mock<{ owner: string; secret_enc: string }[]>("GET", `managed_agents?select=owner,secret_enc&address=eq.${address}`).catch(() => []);
     if (rows.length === 0) {
       // File key store (no AGENT_KEYS_ENCRYPTION_KEY): remove the test key files.
       const dir = process.env.AGENT_KEYS_DIR || join(homedir(), ".config", "leash", "agents");

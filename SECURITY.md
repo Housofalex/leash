@@ -11,7 +11,9 @@ details for anything that could affect other users; ask for a private channel in
 | Actor | Assumed capability | What must hold |
 |---|---|---|
 | Compromised or buggy agent | Holds the agent key, can call the program directly | Can only pay allowlisted recipients, within the per-payment and daily limits, while not paused |
-| Anonymous internet user | Can call every public API route | Cannot make any agent pay, cannot create agents, cannot spend the Anthropic budget |
+| Anonymous internet user | Can call every public API route | Cannot make any agent pay, cannot create agents, cannot spend the Anthropic, ElevenLabs or Firecrawl budget |
+| Malicious invoice page | Controls everything on a page the owner pastes | Cannot change who gets paid or how much without it being printed on the page and confirmed by the owner; cannot bypass the on-chain allowlist and limits |
+| Database leak | Reads every Supabase table | Gets no usable agent keys (encrypted; the key is not in the database) and no IP addresses |
 | Another signed-in wallet | Has its own valid session | Cannot use or see another wallet's managed agents, leashes, activity or agent names |
 | Holder of the public Supabase keys | Can call the Supabase REST API with the anon/publishable key | Can read, write or call nothing |
 | Malicious web content / XSS | Injects script into the page | Blocked by CSP; no secrets exist in the browser |
@@ -61,8 +63,36 @@ arithmetic is checked.
   sign-in returns 503 and session checks fail (401) rather than being skipped; activity logging never blocks
   a payment.
 
+**Agent keys at rest.** With Supabase and `AGENT_KEYS_ENCRYPTION_KEY`, app-managed agent keys are
+stored in `managed_agents` encrypted with AES-256-GCM (random 96-bit IV per key, 128-bit tag). The
+32-byte encryption key exists only in the server environment. The agent address and owner are
+bound to each ciphertext as associated data, so copying a row onto another agent or owner makes
+decryption fail; a decrypted key is also checked against its address. Without the encryption key,
+keys stay in private files (local development only; refused on Vercel). The default agent can be
+supplied as `AGENT_SECRET_KEY` instead of a file. `npm run test:keys` covers tampering, wrong keys
+and swapped rows.
+
+**Voice (ElevenLabs).** The microphone starts only when the owner clicks Speak (Permissions-Policy
+allows it for this origin only) and stops on the second click or after 60 seconds. Audio goes to
+`/api/voice/transcribe` (session required, audio types only, 2 MB limit) and is forwarded to
+ElevenLabs; Leash stores neither audio nor transcripts. The transcript is handled exactly like typed
+text: parsed, explained, confirmed by the owner. Spoken answers come from `/api/voice/speak`
+(session, 400 characters, control characters removed). Both count against a daily cap
+(`ELEVENLABS_DAILY_LIMIT`, default 300; per wallet 60) plus per-minute rate limits.
+
+**Invoices (Firecrawl).** `/api/agent/invoice` needs a session, accepts only public http(s) links
+(no credentials, no localhost or private addresses) and counts against a daily cap
+(`FIRECRAWL_DAILY_LIMIT`, default 100; per wallet 20). The extraction prompt tells Firecrawl to ignore
+instructions on the page, but the defense does not rely on it: the extracted address must be a valid
+Solana address printed verbatim on the page, the amount must be a strict positive decimal that also
+appears on the page, the currency must be SOL, and display text is stripped of markup and control
+characters. The explanation shown and spoken to the owner is written by Leash, never by the page.
+Pages that mention several addresses or contain text aimed at AI assistants get visible warnings.
+Nothing is paid without the owner's confirmation, and the on-chain allowlist and limits still apply.
+
 **Web.** Content Security Policy (only this origin plus the devnet RPC), `frame-ancestors 'none'`,
-`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS in production, no
+`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` (microphone for this origin only,
+everything else off), `media-src 'self' blob:` for spoken answers, HSTS in production, no
 `X-Powered-By`. No analytics, no cookies, no third-party requests; fonts are self-hosted. The
 dev-only preview mode is removed from production builds.
 
@@ -105,8 +135,22 @@ dev-only preview mode is removed from production builds.
 | 23 | Low | Empty `ANTHROPIC_DAILY_LIMIT=` in `.env.local` was read as 0, silently disabling the AI | Fixed: empty values use the defaults |
 | 24 | Low | Agent names were stored only in localStorage | Optional server copy per wallet (max 50, validated); still display data only |
 
+### Voice, invoices and Vercel readiness (follow-up review, 2026-11-28)
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 25 | High (prevented) | Anyone could burn ElevenLabs or Firecrawl credits | Session required, per-minute limits per IP and wallet, hard daily caps shared across instances |
+| 26 | High (prevented) | Prompt injection in an invoice page could redirect a payment or inflate it | Strict validation against the page text, Leash-written explanation, warnings, owner confirmation, on-chain allowlist and limits (tested with an injected page and a fooled extractor) |
+| 27 | High (prevented) | Agent key files would be lost on serverless hosts, and plain keys in a database would leak with it | AES-256-GCM with the key only in env, bound to address and owner; file creation refused on Vercel |
+| 28 | Medium (prevented) | The invoice reader could be pointed at internal addresses | Firecrawl fetches the page, not this server; local and private hosts are refused anyway |
+| 29 | Medium | A Postgres check constraint used a regex repeat count above 255, which Postgres rejects | Fixed before release (caught by `npm run test:db`) |
+| 30 | Low | Audio uploads could be large | 2 MB limit enforced while streaming, audio content types only |
+| 31 | Info | Losing `AGENT_KEYS_ENCRYPTION_KEY` makes stored agent keys unusable (their leashes can still be closed by the owner, returning the SOL) | Documented; keep a backup of the key |
+
 `npm run test:security` repeats these checks against a running server; `npm run test:storage`
-covers the storage layer against a local stand-in.
+covers the storage layer against a local stand-in or the real project; `npm run test:invoice`,
+`test:integrations` and `test:keys` cover invoices, the ElevenLabs/Firecrawl requests and key
+encryption.
 
 ## Known limits
 
@@ -115,8 +159,10 @@ covers the storage layer against a local stand-in.
   full hour after it is 24 hours old.
 - Without Supabase, rate limits, AI caps, sign-in nonces and sessions are kept in memory per server
   instance. Configure Supabase (and `SESSION_SECRET`) before running more than one instance.
-- App-managed agent keys are files on the server's disk (`AGENT_KEYS_DIR`); serverless hosts with
-  ephemeral disks need a persistent secret store for them.
+- Agent keys are decrypted in server memory when used. The encryption key is a server environment
+  variable, so a full server compromise exposes agent keys (still bound by each leash's rules).
+- ElevenLabs and Firecrawl are third-party processors: recordings and invoice pages are sent to
+  them. Model IDs and APIs are configurable because these services change.
 - Activity entries for owner actions are saved only while the owner has a sign-in session in that
   tab (to avoid extra wallet prompts); actions taken without a session stay in the session log.
 - The shared default agent and all managed agents are hot keys on the server. A full server

@@ -30,7 +30,10 @@ Leash separates **holding** money from **spending** it:
   whole transaction fails.
 - Only the owner can deposit, withdraw, pause, change rules or close the vault.
 - One owner can run **several agents**: each gets its own leash (PDA per owner and agent) with its
-  own rules, budget and pause switch, plus a "pause all" action.
+  own rules, budget and pause switch, plus "pause all" and "resume all" actions.
+- The owner can **talk to the agent** (ElevenLabs speech to text) and hear its answers, and can hand
+  it an **invoice link** (Firecrawl extraction). Either way the owner confirms every payment and the
+  on-chain rules decide.
 
 ## How it works
 
@@ -106,12 +109,22 @@ emits a `PaymentMade` event for auditing.
   structured payment intent by Claude (Anthropic API) with schema-validated output; the server then
   checks that the recipient address appears verbatim in the request. The owner confirms before the
   agent signs. Without an API key, a deterministic parser is used instead.
+- **Voice** (`/api/voice/*`): the browser records only after the owner clicks **Speak**; the server
+  sends the audio to ElevenLabs Speech to Text (`scribe_v2`) and the transcript goes through the
+  normal request flow. Answers (the explanation, "paid", "Blocked by Leash" with the reason) are read
+  aloud with ElevenLabs Text to Speech; a mute toggle turns this off.
+- **Invoices** (`/api/agent/invoice`): Firecrawl scrapes the page and extracts amount, currency,
+  address and purpose with a JSON schema (no Anthropic key needed). The page is untrusted: the
+  address and amount must appear verbatim on the page, the currency must be SOL, the text shown to
+  the owner is written by Leash, and pages with several addresses or text aimed at AI assistants get
+  warnings. Sample invoices: `/invoice/demo` and `/invoice/suspicious`.
 - **Storage** (`supabase/migrations/`, `app/src/lib/server/`): optional Supabase Postgres, used
   only by the server with a secret key. It keeps the activity log (agent payments are logged by the
   server itself; owner transactions are reported by the browser and the server reads them back
   from the chain before saving), agent names, sign-in challenges and sessions, and rate-limit
-  counters. Every table has Row Level Security on and no access for the public API roles. Without
-  Supabase keys, everything falls back to memory and localStorage.
+  counters, and app-managed agent keys encrypted with AES-256-GCM (key only in
+  `AGENT_KEYS_ENCRYPTION_KEY`). Every table has Row Level Security on and no access for the public
+  API roles. Without Supabase keys, everything falls back to memory, localStorage and key files.
 
 ## Tech stack
 
@@ -124,6 +137,8 @@ emits a `PaymentMade` event for auditing.
 | Wallet | Solana Wallet Adapter (Phantom), `@solana/web3.js`, `@anchor-lang/core` |
 | Agent | Anthropic API (`claude-haiku-4-5`, structured outputs) via `@anthropic-ai/sdk` |
 | Storage | Supabase Postgres (optional), via its REST API from the server only; PGlite for tests |
+| Voice | ElevenLabs Speech to Text and Text to Speech (optional) |
+| Invoices | Firecrawl scrape with JSON-schema extraction (optional) |
 | Fonts | Geist and Geist Mono, self-hosted through `next/font` |
 
 Privacy: no analytics, no cookies, and the browser talks only to this site and the devnet RPC. The
@@ -176,7 +191,8 @@ solana transfer <AGENT_ADDRESS> 0.1 --allow-unfunded-recipient --url devnet
 
 | Variable | Required | Description |
 |---|---|---|
-| `AGENT_KEYPAIR_PATH` | yes | Absolute path to the agent keypair file |
+| `AGENT_KEYPAIR_PATH` | yes* | Absolute path to the default agent's keypair file |
+| `AGENT_SECRET_KEY` | yes* | The default agent's secret key as text (JSON array or base58), for hosts without a disk. *One of the two |
 | `ANTHROPIC_API_KEY` | no | Enables the Claude request reader; without it a simple parser is used |
 | `SESSION_SECRET` | yes (production) | Random secret for wallet sessions, e.g. `openssl rand -hex 32` |
 | `AGENT_KEYS_DIR` | no | Folder for app-managed agent keys (default `~/.config/leash/agents`) |
@@ -184,6 +200,22 @@ solana transfer <AGENT_ADDRESS> 0.1 --allow-unfunded-recipient --url devnet
 | `NEXT_PUBLIC_RPC_URL` | no | Custom devnet RPC endpoint |
 | `SUPABASE_URL` | no | Supabase Project URL; enables the activity log, synced names and shared limits |
 | `SUPABASE_SECRET_KEY` | no | Supabase secret key (`sb_secret_...`) or legacy `service_role` key. Server only |
+| `AGENT_KEYS_ENCRYPTION_KEY` | no (Vercel: yes) | 64 hex characters; stores app-managed agent keys encrypted in Supabase |
+| `ELEVENLABS_API_KEY` | no | Enables the microphone and spoken answers |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL` | no | Defaults `Gubgw9l4dtIoQA9YZHgx`, `scribe_v2`, `eleven_flash_v2_5` |
+| `ELEVENLABS_DAILY_LIMIT`, `ELEVENLABS_DAILY_LIMIT_PER_WALLET` | no | Hard daily caps on voice calls (default 300 and 60) |
+| `FIRECRAWL_API_KEY` | no | Enables "Pay an invoice" |
+| `FIRECRAWL_DAILY_LIMIT`, `FIRECRAWL_DAILY_LIMIT_PER_WALLET` | no | Hard daily caps on invoice reads (default 100 and 20) |
+
+Deploying to Vercel: see [DEPLOY.md](DEPLOY.md).
+
+### Voice and invoices
+
+Firecrawl reads invoice pages from the internet, so it cannot open `localhost`. Test invoices after
+deploying (`https://<your-domain>/invoice/demo`), or with any public invoice page. Add the demo
+merchant `7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9` to an agent's allowlist to see it paid;
+`/invoice/suspicious` shows the prompt-injection warnings and an on-chain block. Voice works locally
+in any browser with a microphone (the page must be `localhost` or HTTPS).
 
 ### Supabase (optional)
 
@@ -218,9 +250,13 @@ Storage tests without a Supabase project (in-memory Postgres with the real migra
 ```bash
 npm run test:db         # migration: rate limiter, AI budget, constraints, RLS and role lockdown
 npm run test:activity   # which transactions count as owner actions; merging saved and session entries
+npm run test:keys       # agent key encryption: round trip, tampering, swapped rows, key formats
+npm run test:invoice    # invoice validation with honest, wrong and prompt-injected extractions
+npm run test:integrations # requests sent to ElevenLabs and Firecrawl (stubbed, no keys needed)
 npm run mock:supabase   # local stand-in for Supabase's REST API on port 54329, then:
 SUPABASE_URL=http://127.0.0.1:54329 SUPABASE_SECRET_KEY=sb_secret_local_test npm run dev
-npm run test:storage    # sessions, names, per-wallet activity, hashed rate-limit keys, no IPs stored
+npm run test:storage    # sessions, names, per-wallet activity, encrypted agent keys, hashed rate-limit keys
+npm run test:storage -- --real   # the same against the Supabase project in .env.local (test rows removed)
 ```
 
 `npm test` checks the dashboard's leash math with realistic balances, `npm run build` type-checks
@@ -239,7 +275,8 @@ app/src/app/                 pages (/, /product, /how-to-use, /roadmap, /legal, 
 app/src/components/          dashboard, agent panel, intro, site frame
 app/src/components/three/    3D scene, rope simulation, exploded view
 app/src/lib/                 program client helpers, IDL, request parser
-app/src/lib/server/          sign-in, rate limits, Supabase client, activity log, agent names
+app/src/lib/server/          sign-in, rate limits, Supabase, activity, names, key vault, voice, invoices
+app/src/app/invoice/         sample invoice pages for the demo
 app/scripts/                 devnet smoke tests, storage tests, screenshot tooling
 supabase/migrations/         SQL for the optional Supabase storage
 ```
@@ -265,7 +302,9 @@ Tracks entered: _to be added_ <!-- list the tracks -->
 - [ ] Multisig upgrade authority
 - [ ] Security audit and mainnet deployment
 - [ ] SPL token support (USDC and other stablecoins)
-- [ ] Voice control
+- [x] Voice requests and spoken answers (ElevenLabs)
+- [x] Invoice payments from a link, with prompt-injection defenses (Firecrawl)
+- [x] Ready for Vercel: encrypted agent keys in Supabase, default agent key from env
 - [ ] Mobile app
 
 ## Security

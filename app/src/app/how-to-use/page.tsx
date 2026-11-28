@@ -17,6 +17,8 @@ const MULTI = [
   { title: "Add an agent", text: "Press Add agent and give it a name. Choose a new app-managed agent (this app creates and keeps its key) or paste the address of an agent that runs elsewhere." },
   { title: "Give it a leash", text: "Select the agent, set its own daily limit, per-payment limit and allowlist, and deposit SOL for it. App-managed agents also need a little SOL for network fees." },
   { title: "Check who is who", text: "The color and name are on everything: its rope, its label in 3D, the tabs, its rules, its money and its activity. Rename an agent any time." },
+  { title: "Talk to your agent", text: "Click Speak, say a request like \"pay 0.01 SOL to the shop for hosting\" and click Stop. The agent answers out loud; mute it any time. The microphone only runs while you record." },
+  { title: "Pay an invoice", text: "Paste a link to an invoice page under Pay an invoice. The agent reads the amount, address and purpose, warns you about anything odd, and you confirm. Rules still apply: an address that is not on the allowlist is blocked." },
   { title: "Stop everyone at once", text: "Pause all agents stops every active agent with one wallet approval. Resume all agents starts them again, also with one approval." },
 ];
 
@@ -43,12 +45,13 @@ export default function HowToUsePage() {
         <Link href="/app" className="mt-10 inline-flex h-12 items-center rounded-full bg-gradient-sol px-7 font-medium text-night">Open the app</Link>
       </section>
       <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6">
-        <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Several agents</h2>
+        <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Several agents, voice and invoices</h2>
         <p className="mt-3 max-w-2xl text-muted">
           Each agent gets its own leash: its own rules, its own SOL and its own pause switch. In the app they all hang
-          from your vault on separate ropes, each in its own color.
+          from your vault on separate ropes, each in its own color. Talk to them or hand them an invoice; you still
+          confirm every payment.
         </p>
-        <ol className="mt-10 grid gap-px overflow-hidden rounded-3xl border border-line bg-line md:grid-cols-4">
+        <ol className="mt-10 grid gap-px overflow-hidden rounded-3xl border border-line bg-line md:grid-cols-3">
           {MULTI.map((s, i) => (
             <li key={s.title} className="bg-night p-6">
               <span className="text-gradient font-mono text-sm">{String(i + 1).padStart(2, "0")}</span>

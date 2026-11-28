@@ -11,12 +11,15 @@ const ITEMS: { title: string; text: string; status: "done" | "next" | "later" }[
   { status: "done", title: "Multiple agents per owner", text: "One vault, one rope per agent: each agent has its own name, color, rules, budget and pause, plus a pause-all switch." },
   { status: "done", title: "Wallet sign-in for the agent API", text: "Only the leash owner can trigger their agents; rate limits and a daily AI budget protect the server." },
   { status: "done", title: "Activity log across devices", text: "Every payment, block, deposit, withdrawal, pause and rule change is saved per agent with explorer links; agent names follow you to any device." },
-  { status: "done", title: "Ready for serverless hosting", text: "Rate limits, AI budget and sign-in sessions are shared through the database, so they hold across server instances." },
+  { status: "done", title: "Voice requests and answers", text: "Speak a payment request and hear the agent answer, including why Leash blocked a payment. Powered by ElevenLabs." },
+  { status: "done", title: "Pay an invoice from a link", text: "Firecrawl reads the invoice; Leash checks every field against the page, ignores instructions hidden in it, and you confirm." },
+  { status: "done", title: "Ready for serverless hosting", text: "Rate limits, AI budget and sessions are shared through the database, and agent keys are stored encrypted, so it runs on Vercel." },
   { status: "done", title: "Rolling 24-hour limit", text: "The daily limit holds for any 24 hours, with no reset moment an agent could exploit." },
   { status: "next", title: "Multisig upgrade authority", text: "Program upgrades need several signatures instead of a single key." },
   { status: "next", title: "Security audit and mainnet", text: "An external review of the program before it handles real money." },
   { status: "next", title: "SPL tokens like USDC", text: "Limits and payments in stablecoins, not only SOL." },
-  { status: "later", title: "Voice control", text: "Ask the agent to pay, pause it or check spending by voice." },
+
+  { status: "later", title: "Voice commands for the owner", text: "Pause an agent or check spending by voice, with the same wallet confirmation." },
   { status: "later", title: "Mobile app", text: "Approve, pause and watch your agents from your phone." },
 ];
 
