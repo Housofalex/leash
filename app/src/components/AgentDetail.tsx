@@ -3,6 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import { useMemo, useState } from "react";
 import { explorerAddress, lamportsToSol, shortAddress } from "@/lib/leash";
+import { whenPhrase } from "@/lib/time";
 import type { AgentEntry } from "@/lib/agentRegistry";
 import ActivityLog, { type LogEntry } from "./ActivityLog";
 import AgentPanel, { type PayReport, type PayResult } from "./AgentPanel";
@@ -56,7 +57,6 @@ export default function AgentDetail(p: Props) {
 
   const spentPct = leash ? Math.round(tension(leash) * 100) : 0;
   const release = leash ? nextRelease(leash) : null;
-  const clock = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   return (
     <section aria-label={`Agent ${agent.name}`} className="overflow-hidden rounded-3xl border border-line">
@@ -151,7 +151,7 @@ export default function AgentDetail(p: Props) {
               </div>
               <p className="mt-2 text-xs text-muted">
                 {spentPct}% of the rolling 24-hour limit used.
-                {release && !leash.legacy ? ` Next ${lamportsToSol(release.amount)} SOL frees up at ${clock(release.at)}.` : ""}
+                {release && !leash.legacy ? ` Next ${lamportsToSol(release.amount)} SOL frees up ${whenPhrase(release.at)}.` : ""}
               </p>
             </div>
 

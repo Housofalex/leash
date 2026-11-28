@@ -8,6 +8,7 @@ import {
 } from "../src/components/LeashStatus";
 import { decodeLeash, lamportsToSol, LEASH_ACCOUNT_SIZE, readOnlyProgram, solToLamports } from "../src/lib/leash";
 import { Connection } from "@solana/web3.js";
+import { formatWhen, whenPhrase } from "../src/lib/time";
 
 const RENT = 1_670_000;
 const NOW = 1_800_000_000;
@@ -116,6 +117,19 @@ check("accounts in the previous layout are decoded and flagged legacy", () => {
   assert.equal(legacy, true);
   assert.equal(lamportsToSol(account.dailyLimit), "0.5");
   assert.equal(account.allowlist[0].toBase58(), shop.toBase58());
+});
+
+check("release times name the day when it is not today", () => {
+  const now = new Date(2026, 10, 28, 15, 0);
+  const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m);
+  assert.equal(formatWhen(at(28, 23), now, "en-US"), "11:00 PM");
+  assert.equal(formatWhen(at(29, 23), now, "en-US"), "tomorrow at 11:00 PM");
+  assert.equal(formatWhen(at(27, 9, 5), now, "en-US"), "yesterday at 9:05 AM");
+  assert.equal(formatWhen(at(30, 8), now, "en-US"), "Mon, Nov 30 at 8:00 AM");
+  assert.equal(formatWhen(new Date(2027, 0, 2, 8), now, "en-US"), "Sat, Jan 2, 2027 at 8:00 AM");
+  assert.equal(whenPhrase(at(28, 23), now, "en-US"), "at 11:00 PM");
+  assert.equal(whenPhrase(at(29, 0, 30), now, "en-US"), "tomorrow at 12:30 AM");
+  assert.equal(whenPhrase(at(30, 8), now, "en-US"), "on Mon, Nov 30 at 8:00 AM");
 });
 
 console.log(`\n${passed} checks passed`);

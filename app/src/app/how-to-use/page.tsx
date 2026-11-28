@@ -17,7 +17,7 @@ const MULTI = [
   { title: "Add an agent", text: "Press Add agent and give it a name. Choose a new app-managed agent (this app creates and keeps its key) or paste the address of an agent that runs elsewhere." },
   { title: "Give it a leash", text: "Select the agent, set its own daily limit, per-payment limit and allowlist, and deposit SOL for it. App-managed agents also need a little SOL for network fees." },
   { title: "Check who is who", text: "The color and name are on everything: its rope, its label in 3D, the tabs, its rules, its money and its activity. Rename an agent any time." },
-  { title: "Stop everyone at once", text: "Pause all agents stops every active agent with one wallet approval. Unpause them one by one when you are ready." },
+  { title: "Stop everyone at once", text: "Pause all agents stops every active agent with one wallet approval. Resume all agents starts them again, also with one approval." },
 ];
 
 export default function HowToUsePage() {

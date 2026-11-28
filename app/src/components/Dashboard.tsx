@@ -221,21 +221,23 @@ export default function Dashboard() {
     };
   };
 
-  // Pause every active agent with one wallet approval.
-  async function pauseAll() {
-    const targets = agents.filter((a) => a.leash && !a.leash.account.paused);
+  // Pause every active agent (or resume every paused one) with one wallet approval.
+  async function setAllPaused(paused: boolean) {
+    const targets = agents.filter((a) => a.leash && !a.leash.legacy && a.leash.account.paused !== paused);
     if (targets.length === 0) return;
+    const label = paused ? "Pause" : "Unpause";
+    const allLabel = paused ? "Pause all agents" : "Resume all agents";
     if (process.env.NODE_ENV === "development" && preview) {
-      targets.forEach((a) => addLog(a, { label: "Pause", ok: false, detail: "Preview mode: nothing was sent." }));
+      targets.forEach((a) => addLog(a, { label, ok: false, detail: "Preview mode: nothing was sent." }));
       return;
     }
     if (!wallet.signAllTransactions) return;
-    setBusy("Pause all agents");
+    setBusy(allLabel);
     try {
       const owner = publicKey!;
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
       const txs = await Promise.all(targets.map(async (a) => {
-        const tx = await program!.methods.setPaused(true)
+        const tx = await program!.methods.setPaused(paused)
           .accountsPartial({ owner, leash: findLeashAddress(owner, new PublicKey(a.address)) }).transaction();
         tx.feePayer = owner;
         tx.recentBlockhash = blockhash;
@@ -246,13 +248,13 @@ export default function Dashboard() {
         try {
           const sig = await connection.sendRawTransaction(tx.serialize());
           await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
-          addLog(targets[i], { label: "Pause (pause all)", ok: true, signature: sig });
+          addLog(targets[i], { label: `${label} (${allLabel.toLowerCase()})`, ok: true, signature: sig });
         } catch (err) {
-          addLog(targets[i], { label: "Pause (pause all)", ok: false, detail: friendlyError(err) });
+          addLog(targets[i], { label: `${label} (${allLabel.toLowerCase()})`, ok: false, detail: friendlyError(err) });
         }
       }));
     } catch (err) {
-      addLog(null, { label: "Pause all agents", ok: false, detail: friendlyError(err) });
+      addLog(null, { label: allLabel, ok: false, detail: friendlyError(err) });
     } finally {
       setBusy(null);
       refresh();
@@ -327,6 +329,8 @@ export default function Dashboard() {
   }
 
   const activeCount = agents.filter((a) => a.leash && !a.leash.account.paused).length;
+  const canPause = agents.some((a) => a.leash && !a.leash.legacy && !a.leash.account.paused);
+  const canResume = agents.some((a) => a.leash && !a.leash.legacy && a.leash.account.paused);
   const stageAgents = agents.map((a) => ({
     address: a.address, name: a.name, color: a.color,
     tension: a.leash ? tension(a.leash) : 0,
@@ -352,7 +356,8 @@ export default function Dashboard() {
         </div>
         <div data-tour="agent-actions" className="flex flex-wrap gap-2">
           <Button onClick={() => setAddOpen(true)} disabled={busy !== null}>Add agent</Button>
-          <Button variant="danger" onClick={pauseAll} disabled={busy !== null || activeCount === 0}>Pause all agents</Button>
+          <Button variant="danger" onClick={() => setAllPaused(true)} disabled={busy !== null || !canPause}>Pause all agents</Button>
+          <Button variant="quiet" onClick={() => setAllPaused(false)} disabled={busy !== null || !canResume}>Resume all agents</Button>
         </div>
       </header>
 
