@@ -9,7 +9,8 @@ const NOTES = [
   { title: "Open source", text: "The code is published under the MIT license. Copyright (c) 2026 Slix." },
   { title: "Devnet only", text: "Everything runs on Solana devnet with test SOL. No real money is used, and nothing here is financial advice." },
   { title: "No tracking", text: "No analytics, no cookies, no third-party scripts. Fonts and assets are served from this site." },
-  { title: "Local storage", text: "The app remembers only whether you have seen the guided tour, in your own browser. It is never sent anywhere." },
+  { title: "Browser storage", text: "Your browser keeps whether you have seen the tour, your agent names and a one-hour sign-in session. Nothing else." },
+  { title: "Saved activity", text: "When enabled, the server saves your agents' names and an activity log (wallet and agent addresses, amounts, results, transaction signatures) in a database in Zurich, readable only after you sign in with your wallet. No IP addresses, no names or emails." },
 ];
 
 export default function LegalPage() {

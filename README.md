@@ -87,6 +87,10 @@ emits a `PaymentMade` event for auditing.
  |  owner, agent, daily_limit, per_tx_limit, spent_today, window_start, |
  |  paused, allowlist[<=10], bump   +   the vault's lamports            |
  +----------------------------------------------------------------------+
+                                           |
+                                           v  (optional, server only)
+                                 Supabase Postgres: activity log, agent names,
+                                 sign-in challenges and sessions, rate limits
 ```
 
 - **Solana program** (`programs/leash/`): Anchor program. One PDA per owner/agent pair stores the
@@ -102,6 +106,12 @@ emits a `PaymentMade` event for auditing.
   structured payment intent by Claude (Anthropic API) with schema-validated output; the server then
   checks that the recipient address appears verbatim in the request. The owner confirms before the
   agent signs. Without an API key, a deterministic parser is used instead.
+- **Storage** (`supabase/migrations/`, `app/src/lib/server/`): optional Supabase Postgres, used
+  only by the server with a secret key. It keeps the activity log (agent payments are logged by the
+  server itself; owner transactions are reported by the browser and the server reads them back
+  from the chain before saving), agent names, sign-in challenges and sessions, and rate-limit
+  counters. Every table has Row Level Security on and no access for the public API roles. Without
+  Supabase keys, everything falls back to memory and localStorage.
 
 ## Tech stack
 
@@ -113,10 +123,13 @@ emits a `PaymentMade` event for auditing.
 | 3D | three.js, React Three Fiber, drei (Verlet rope simulation, no physics engine) |
 | Wallet | Solana Wallet Adapter (Phantom), `@solana/web3.js`, `@anchor-lang/core` |
 | Agent | Anthropic API (`claude-haiku-4-5`, structured outputs) via `@anthropic-ai/sdk` |
+| Storage | Supabase Postgres (optional), via its REST API from the server only; PGlite for tests |
 | Fonts | Geist and Geist Mono, self-hosted through `next/font` |
 
-Privacy: no analytics, no cookies, no third-party requests at runtime. The only browser storage is a
-local flag that remembers whether the dashboard tour was seen.
+Privacy: no analytics, no cookies, and the browser talks only to this site and the devnet RPC. The
+browser keeps the tour flag, agent names and a one-hour sign-in session. With Supabase enabled, the
+server stores wallet and agent addresses, amounts, results and transaction signatures; no IP
+addresses (rate-limit keys are HMAC hashes) and no personal data.
 
 ## Getting started
 
@@ -169,6 +182,20 @@ solana transfer <AGENT_ADDRESS> 0.1 --allow-unfunded-recipient --url devnet
 | `AGENT_KEYS_DIR` | no | Folder for app-managed agent keys (default `~/.config/leash/agents`) |
 | `ANTHROPIC_DAILY_LIMIT`, `ANTHROPIC_DAILY_LIMIT_PER_WALLET` | no | Hard daily caps on AI calls (default 200 and 40) |
 | `NEXT_PUBLIC_RPC_URL` | no | Custom devnet RPC endpoint |
+| `SUPABASE_URL` | no | Supabase Project URL; enables the activity log, synced names and shared limits |
+| `SUPABASE_SECRET_KEY` | no | Supabase secret key (`sb_secret_...`) or legacy `service_role` key. Server only |
+
+### Supabase (optional)
+
+1. Open the Supabase project, go to **SQL Editor**, paste the contents of
+   `supabase/migrations/20261128000000_leash_storage.sql` and click **Run**. It is safe to run again.
+2. Copy the **Project URL** into `SUPABASE_URL` and a **secret key** into `SUPABASE_SECRET_KEY`
+   in `app/.env.local` (and in the hosting provider's environment variables). Set `SESSION_SECRET`
+   too, so sessions work on every server instance.
+3. Restart the app. The dashboard shows "Saved history" under each agent's activity once you sign in.
+
+Without these two variables the app behaves as before: in-memory limits and sessions, names in
+localStorage, activity for the current browser session only.
 
 After `anchor build`, run `npm run sync-idl` to copy the new IDL into the app.
 
@@ -181,6 +208,19 @@ npm run smoke:owner     # create, deposit, update, pause, unpause, withdraw, inv
 npm run smoke:agent     # signed-in /api/agent/pay: RecipientNotAllowed, OverTxLimit, Paused, OverDailyLimit
 npm run smoke:multi     # a second, app-managed agent with its own leash, rules and pause
 npm run test:security   # sign-in, replay, forged tokens, agent ownership, input validation, key file permissions
+```
+
+With Supabase enabled, `smoke:multi` also checks that payments, blocks, the deposit and the pause
+appear in the saved activity log.
+
+Storage tests without a Supabase project (in-memory Postgres with the real migration):
+
+```bash
+npm run test:db         # migration: rate limiter, AI budget, constraints, RLS and role lockdown
+npm run test:activity   # which transactions count as owner actions; merging saved and session entries
+npm run mock:supabase   # local stand-in for Supabase's REST API on port 54329, then:
+SUPABASE_URL=http://127.0.0.1:54329 SUPABASE_SECRET_KEY=sb_secret_local_test npm run dev
+npm run test:storage    # sessions, names, per-wallet activity, hashed rate-limit keys, no IPs stored
 ```
 
 `npm test` checks the dashboard's leash math with realistic balances, `npm run build` type-checks
@@ -199,7 +239,9 @@ app/src/app/                 pages (/, /product, /how-to-use, /roadmap, /legal, 
 app/src/components/          dashboard, agent panel, intro, site frame
 app/src/components/three/    3D scene, rope simulation, exploded view
 app/src/lib/                 program client helpers, IDL, request parser
-app/scripts/                 devnet smoke tests, screenshot tooling
+app/src/lib/server/          sign-in, rate limits, Supabase client, activity log, agent names
+app/scripts/                 devnet smoke tests, storage tests, screenshot tooling
+supabase/migrations/         SQL for the optional Supabase storage
 ```
 
 ## Hackathon
@@ -218,6 +260,8 @@ Tracks entered: _to be added_ <!-- list the tracks -->
 - [x] Multiple agents per owner, each with its own rules, budget and pause, plus pause all
 - [x] Wallet sign-in, rate limits and AI budget caps for the agent API
 - [x] Rolling 24-hour limit (no burst at a reset moment)
+- [x] Activity log per agent and agent names across devices (Supabase, optional)
+- [x] Shared rate limits, AI budget and sessions for multi-instance hosting
 - [ ] Multisig upgrade authority
 - [ ] Security audit and mainnet deployment
 - [ ] SPL token support (USDC and other stablecoins)

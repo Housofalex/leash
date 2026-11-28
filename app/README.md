@@ -18,3 +18,9 @@ npm run dev                  # http://localhost:3000 (dashboard: /app)
 | `npm run smoke:owner` | Devnet test of all owner actions (CLI wallet as owner) |
 | `node scripts/screenshots.mjs <dir>` | Desktop + phone screenshots (dev server; `/app?preview=1` sample data is dev-only) |
 | `npm run smoke:agent` | Devnet test of the four "Blocked by Leash" reasons (needs `npm run dev`) |
+| `npm run smoke:multi` | Devnet test of a second agent; checks the saved activity log when Supabase is on |
+| `npm test` | Leash math and time formatting |
+| `npm run test:security` | API security checks (needs `npm run dev`) |
+| `npm run test:db` | Supabase migration in an in-memory Postgres |
+| `npm run test:activity` | Owner-transaction decoding and activity merging |
+| `npm run mock:supabase` / `npm run test:storage` | Storage end to end against a local Supabase stand-in |

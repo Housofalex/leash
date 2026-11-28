@@ -12,7 +12,8 @@ details for anything that could affect other users; ask for a private channel in
 |---|---|---|
 | Compromised or buggy agent | Holds the agent key, can call the program directly | Can only pay allowlisted recipients, within the per-payment and daily limits, while not paused |
 | Anonymous internet user | Can call every public API route | Cannot make any agent pay, cannot create agents, cannot spend the Anthropic budget |
-| Another signed-in wallet | Has its own valid session | Cannot use or see another wallet's managed agents or leashes |
+| Another signed-in wallet | Has its own valid session | Cannot use or see another wallet's managed agents, leashes, activity or agent names |
+| Holder of the public Supabase keys | Can call the Supabase REST API with the anon/publishable key | Can read, write or call nothing |
 | Malicious web content / XSS | Injects script into the page | Blocked by CSP; no secrets exist in the browser |
 | Attacker with repository access | Reads the public repo and its history | Finds no keys, tokens or `.env` files |
 
@@ -38,6 +39,27 @@ arithmetic is checked.
 - Anthropic usage: hard daily caps (`ANTHROPIC_DAILY_LIMIT`, default 200; per wallet 40).
   Model output is validated by schema, and the recipient must appear verbatim in the request.
   The owner confirms every payment.
+
+**Storage (Supabase, optional).**
+- Only the server talks to the database, with a secret key read from a non-public env var in a
+  `server-only` module; the production client bundle is checked to contain no Supabase code.
+- Every table has Row Level Security enabled and no policies; all privileges on tables and
+  functions are revoked from `public`, `anon` and `authenticated` and granted to `service_role`
+  only. `npm run test:db` verifies this against the real migration.
+- The browser reads activity and names only through `/api/activity` and `/api/agent-names`, which
+  require a wallet session and filter by the session's wallet.
+- Agent payments are logged by the server from the transaction it sent. Owner actions are signed in
+  the browser, which reports only the signature; the server fetches the transaction from the chain
+  and saves an entry only if the owner signed it and it touches that agent's leash (kind, amount
+  and result are decoded on the server, not taken from the browser).
+- Stored data: wallet and agent addresses, kind, amount, recipient, result, rule-error name,
+  transaction signature, timestamps. No IP addresses: rate-limit keys are HMAC-SHA256 hashes.
+- Sign-in challenges are deleted when used (single use across instances); sessions are stored
+  server-side and checked on every request (cached up to 30 seconds per instance), so they can be
+  revoked by deleting the row.
+- If the database is unreachable, rate limits and the AI budget fall back to in-memory counting;
+  sign-in returns 503 and session checks fail (401) rather than being skipped; activity logging never blocks
+  a payment.
 
 **Web.** Content Security Policy (only this origin plus the devnet RPC), `frame-ancestors 'none'`,
 `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS in production, no
@@ -72,16 +94,31 @@ dev-only preview mode is removed from production builds.
 | 17 | Low | Agent names and colors live in localStorage and could be edited by the user | Display data only, validated on load (address, name length, hex color); rules and balances always come from the chain |
 | 18 | Info | "Pause all" signs one transaction per agent in a single wallet approval | Each transaction is built in the browser from the program IDL; the wallet shows them before signing |
 
-`npm run test:security` repeats these checks against a running server.
+### Supabase storage (follow-up review, 2026-11-28)
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 19 | High (prevented) | A browser could forge activity entries (fake payments, other wallets) | Owner entries are derived on the server from the on-chain transaction, which must be signed by the session's wallet and touch that agent's leash; agent payments are logged by the server only (tested with made-up signatures) |
+| 20 | High (prevented) | Supabase's public API could expose the tables | RLS on, no policies, privileges revoked from the public roles (tested) |
+| 21 | Medium | In-memory challenges, sessions and limits broke or weakened on multiple instances | Fixed: stored in Postgres when Supabase is configured; atomic counter function |
+| 22 | Medium | Rate-limit keys contained IP addresses | Fixed: keys are HMAC hashes before storage |
+| 23 | Low | Empty `ANTHROPIC_DAILY_LIMIT=` in `.env.local` was read as 0, silently disabling the AI | Fixed: empty values use the defaults |
+| 24 | Low | Agent names were stored only in localStorage | Optional server copy per wallet (max 50, validated); still display data only |
+
+`npm run test:security` repeats these checks against a running server; `npm run test:storage`
+covers the storage layer against a local stand-in.
 
 ## Known limits
 
 - Devnet only, not audited, upgradeable program by a single key (see #7).
 - The rolling limit is conservative by up to one hour: spend becomes available again at the first
   full hour after it is 24 hours old.
-- Rate limits, AI caps, sign-in nonces and sessions are kept in memory per server instance; on a
-  multi-instance or serverless deployment they apply per instance. Use a shared store (e.g. Redis)
-  before scaling out.
+- Without Supabase, rate limits, AI caps, sign-in nonces and sessions are kept in memory per server
+  instance. Configure Supabase (and `SESSION_SECRET`) before running more than one instance.
+- App-managed agent keys are files on the server's disk (`AGENT_KEYS_DIR`); serverless hosts with
+  ephemeral disks need a persistent secret store for them.
+- Activity entries for owner actions are saved only while the owner has a sign-in session in that
+  tab (to avoid extra wallet prompts); actions taken without a session stay in the session log.
 - The shared default agent and all managed agents are hot keys on the server. A full server
   compromise exposes them, but they can still only act within each leash's on-chain rules, and the
   owner can pause or close a leash at any time.

@@ -10,6 +10,8 @@ const ITEMS: { title: string; text: string; status: "done" | "next" | "later" }[
   { status: "done", title: "Blocked by Leash demo", text: "Rule breaks are rejected on-chain and shown with the exact reason." },
   { status: "done", title: "Multiple agents per owner", text: "One vault, one rope per agent: each agent has its own name, color, rules, budget and pause, plus a pause-all switch." },
   { status: "done", title: "Wallet sign-in for the agent API", text: "Only the leash owner can trigger their agents; rate limits and a daily AI budget protect the server." },
+  { status: "done", title: "Activity log across devices", text: "Every payment, block, deposit, withdrawal, pause and rule change is saved per agent with explorer links; agent names follow you to any device." },
+  { status: "done", title: "Ready for serverless hosting", text: "Rate limits, AI budget and sign-in sessions are shared through the database, so they hold across server instances." },
   { status: "done", title: "Rolling 24-hour limit", text: "The daily limit holds for any 24 hours, with no reset moment an agent could exploit." },
   { status: "next", title: "Multisig upgrade authority", text: "Program upgrades need several signatures instead of a single key." },
   { status: "next", title: "Security audit and mainnet", text: "An external review of the program before it handles real money." },
