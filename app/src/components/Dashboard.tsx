@@ -42,6 +42,8 @@ export default function Dashboard() {
 
   const [serverAgents, setServerAgents] = useState<ServerAgent[]>([]);
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [invoiceEnabled, setInvoiceEnabled] = useState(false);
   const [serverError, setServerError] = useState("");
   const [registry, setRegistry] = useState<AgentEntry[]>([]);
   const [leashes, setLeashes] = useState<LeashState[] | null>(null);
@@ -112,6 +114,8 @@ export default function Dashboard() {
       setServerAgents(data.agents);
       setAiEnabled(data.aiEnabled);
       setStorage(Boolean(data.storage));
+      setVoiceEnabled(Boolean(data.voiceEnabled));
+      setInvoiceEnabled(Boolean(data.invoiceEnabled));
     } catch {
       setServerError("Couldn't reach the app's server.");
     }
@@ -509,6 +513,8 @@ export default function Dashboard() {
           key={current.address}
           agent={current}
           aiEnabled={aiEnabled}
+          voiceEnabled={voiceEnabled}
+          invoiceEnabled={invoiceEnabled}
           busy={busy !== null}
           log={mergeActivity(saved.filter((l) => l.agent === current.address), log.filter((l) => l.agent === current.address))}
           activityStatus={activityStatus}

@@ -7,7 +7,9 @@ import {
 } from "@/lib/agent.server";
 import { logActivity } from "@/lib/server/activity";
 import { clientIp, jsonError, rateLimit, sessionOwner } from "@/lib/server/security";
+import { invoiceEnabled } from "@/lib/server/invoice";
 import { dbEnabled } from "@/lib/server/supabase";
+import { voiceEnabled } from "@/lib/server/voice";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
 
@@ -24,6 +26,8 @@ export async function GET(request: Request) {
     return Response.json({
       aiEnabled: aiEnabled(),
       storage: dbEnabled(),
+      voiceEnabled: voiceEnabled(),
+      invoiceEnabled: invoiceEnabled(),
       agents: addresses.map((address, i) => ({ address, balance: balances[i], kind: i === 0 ? "default" : "managed" })),
     }, noStore);
   } catch (err) {

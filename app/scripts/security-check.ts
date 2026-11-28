@@ -130,6 +130,30 @@ async function main() {
       // Without Supabase configured the app keeps working and simply reports storage as off.
       if (mine.data.enabled === false) assert.deepEqual(mine.data.entries, []);
     });
+
+    await check("voice and invoice routes require a session and validate input", async () => {
+      const raw = (path: string, body: BodyInit, type: string, token?: string) => fetch(`${APP}${path}`, {
+        method: "POST", headers: { "content-type": type, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body,
+      }).then((r) => r.status);
+      assert.equal(await raw("/api/voice/transcribe", new Uint8Array(2000), "audio/webm"), 401);
+      assert.equal((await post("/api/voice/speak", { text: "hello" })).status, 401);
+      assert.equal((await post("/api/agent/invoice", { url: "https://example.com/invoice" })).status, 401);
+      const agents = await (await fetch(`${APP}/api/agents`)).json();
+      if (agents.voiceEnabled) {
+        assert.equal(await raw("/api/voice/transcribe", new Uint8Array(2000), "text/plain", a.token), 415);
+        assert.equal(await raw("/api/voice/transcribe", new Uint8Array(3 * 1024 * 1024), "audio/webm", a.token), 413);
+        assert.equal((await post("/api/voice/speak", { text: "x".repeat(401) }, a.token)).status, 400);
+      } else {
+        assert.equal((await post("/api/voice/speak", { text: "hello" }, a.token)).status, 503);
+      }
+      if (agents.invoiceEnabled) {
+        for (const url of ["http://localhost:3000/invoice/demo", "file:///etc/passwd", "https://u:p@example.com/"]) {
+          assert.equal((await post("/api/agent/invoice", { url }, a.token)).status, 400, url);
+        }
+      } else {
+        assert.equal((await post("/api/agent/invoice", { url: "https://example.com/" }, a.token)).status, 503);
+      }
+    });
   } finally {
     if (created) {
       await rm(join(KEYS_DIR, `${created}.json`), { force: true });

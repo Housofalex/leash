@@ -7,7 +7,7 @@ import { z } from "zod";
 import { aiEnabled } from "@/lib/agent.server";
 import { isAddress, solToLamports } from "@/lib/leash";
 import { parseWithoutAI, type PaymentIntent } from "@/lib/parseRequest";
-import { clientIp, consumeAiBudget, jsonError, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
+import { clientIp, consumeBudget, jsonError, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 
 const MODEL = "claude-haiku-4-5";
 
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
 
   if (!aiEnabled()) return Response.json(parseWithoutAI(text));
   // Hard daily caps on Anthropic calls (global and per wallet); past them, use the parser.
-  if (!await consumeAiBudget(owner)) {
+  if (!await consumeBudget("ai", owner)) {
     const fallback = parseWithoutAI(text);
     return Response.json("error" in fallback ? fallback : { ...fallback, note: "AI not used: today's AI limit is reached." });
   }

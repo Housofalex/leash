@@ -7,8 +7,10 @@ export type PaymentIntent = {
   recipient: string;
   purpose: string;     // may be empty
   explanation: string;
-  source: "ai" | "fallback";
+  source: "ai" | "fallback" | "invoice";
   note?: string;       // why the AI was not used
+  invoiceUrl?: string; // source page, for invoices
+  warnings?: string[]; // things the owner should check before confirming
 };
 
 // Base58, 32-44 characters.

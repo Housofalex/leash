@@ -16,7 +16,9 @@
     "test:activity": "tsx --tsconfig scripts/tsconfig.json scripts/test-activity.ts",
     "test:db": "tsx scripts/test-db.ts",
     "test:storage": "tsx scripts/storage-check.ts",
-    "mock:supabase": "tsx scripts/mock-supabase.ts"
+    "mock:supabase": "tsx scripts/mock-supabase.ts",
+    "test:invoice": "tsx scripts/test-invoice.ts",
+    "test:integrations": "tsx --tsconfig scripts/tsconfig.json scripts/test-integrations.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",

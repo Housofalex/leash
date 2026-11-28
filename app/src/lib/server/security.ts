@@ -240,40 +240,76 @@ export async function sessionOwner(req: Request): Promise<PublicKey | null> {
 }
 
 // ---------------------------------------------------------------------------------------
-// Anthropic budget: hard daily caps, globally and per wallet (UTC day). Shared through
-// Supabase when configured, otherwise counted in this process.
+// Daily budgets for paid APIs (Anthropic, ElevenLabs, Firecrawl): hard caps per UTC day,
+// globally and per wallet. Shared through Supabase when configured, otherwise in memory.
 // ---------------------------------------------------------------------------------------
-const GLOBAL_AI_LIMIT = Math.max(0, Number(process.env.ANTHROPIC_DAILY_LIMIT || 200));
-const OWNER_AI_LIMIT = Math.max(0, Number(process.env.ANTHROPIC_DAILY_LIMIT_PER_WALLET || 40));
-const aiUsage = { day: "", total: 0, perOwner: new Map<string, number>() };
+const limitFrom = (value: string | undefined, fallback: number) => {
+  const n = Number(value || fallback);
+  return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : fallback;
+};
 
-function memoryAiBudget(key: string, day: string): boolean {
-  if (aiUsage.day !== day) {
-    aiUsage.day = day;
-    aiUsage.total = 0;
-    aiUsage.perOwner.clear();
+export const BUDGETS = {
+  ai: { global: limitFrom(process.env.ANTHROPIC_DAILY_LIMIT, 200), owner: limitFrom(process.env.ANTHROPIC_DAILY_LIMIT_PER_WALLET, 40) },
+  voice: { global: limitFrom(process.env.ELEVENLABS_DAILY_LIMIT, 300), owner: limitFrom(process.env.ELEVENLABS_DAILY_LIMIT_PER_WALLET, 60) },
+  invoice: { global: limitFrom(process.env.FIRECRAWL_DAILY_LIMIT, 100), owner: limitFrom(process.env.FIRECRAWL_DAILY_LIMIT_PER_WALLET, 20) },
+} as const;
+export type BudgetName = keyof typeof BUDGETS;
+
+const usage = new Map<BudgetName, { day: string; total: number; perOwner: Map<string, number> }>();
+
+function memoryBudget(name: BudgetName, key: string, day: string): boolean {
+  let u = usage.get(name);
+  if (!u || u.day !== day) {
+    u = { day, total: 0, perOwner: new Map() };
+    usage.set(name, u);
   }
-  const mine = aiUsage.perOwner.get(key) ?? 0;
-  if (aiUsage.total >= GLOBAL_AI_LIMIT || mine >= OWNER_AI_LIMIT) return false;
-  aiUsage.total += 1;
-  aiUsage.perOwner.set(key, mine + 1);
+  const mine = u.perOwner.get(key) ?? 0;
+  if (u.total >= BUDGETS[name].global || mine >= BUDGETS[name].owner) return false;
+  u.total += 1;
+  u.perOwner.set(key, mine + 1);
   return true;
 }
 
-/** Reserves one AI call. Returns false once today's global or per-wallet cap is reached. */
-export async function consumeAiBudget(owner: PublicKey): Promise<boolean> {
+/** Reserves one call of a paid API. Returns false once today's global or per-wallet cap is reached. */
+export async function consumeBudget(name: BudgetName, owner: PublicKey): Promise<boolean> {
   const day = new Date().toISOString().slice(0, 10);
   const key = owner.toBase58();
+  // "ai" keeps its original key names so counters survive this refactor.
+  const prefix = name === "ai" ? "ai" : `budget:${name}`;
   if (dbEnabled()) {
     try {
       return await rpc<boolean>("leash_take_budget", {
-        p_keys: [hashKey(`ai:global:${day}`), hashKey(`ai:owner:${key}:${day}`)],
-        p_limits: [GLOBAL_AI_LIMIT, OWNER_AI_LIMIT],
+        p_keys: [hashKey(`${prefix}:global:${day}`), hashKey(`${prefix}:owner:${key}:${day}`)],
+        p_limits: [BUDGETS[name].global, BUDGETS[name].owner],
         p_window_ms: 86_400_000,
       });
     } catch (err) {
-      warnDb("AI budget", err);
+      warnDb(`${name} budget`, err);
     }
   }
-  return memoryAiBudget(key, day);
+  return memoryBudget(name, key, day);
+}
+
+/** Reads a raw request body with a hard size limit. Returns null when it is too large. */
+export async function readBytes(req: Request, maxBytes: number): Promise<Uint8Array | null> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > maxBytes) return null;
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
+  return out;
 }

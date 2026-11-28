@@ -18,6 +18,8 @@ export type AgentView = AgentEntry & { leash: LeashState | null; fee: number | n
 type Props = {
   agent: AgentView;
   aiEnabled: boolean;
+  voiceEnabled?: boolean;
+  invoiceEnabled?: boolean;
   busy: boolean;
   log: LogEntry[];
   activityStatus?: React.ReactNode;
@@ -162,7 +164,7 @@ export default function AgentDetail(p: Props) {
             <div className="grid gap-12 lg:grid-cols-3">
               <div className="lg:col-span-2">
                 {serverAgent ? (
-                  <AgentPanel agent={agentKey} leash={leash} aiEnabled={p.aiEnabled}
+                  <AgentPanel agent={agentKey} leash={leash} aiEnabled={p.aiEnabled} voiceEnabled={p.voiceEnabled} invoiceEnabled={p.invoiceEnabled}
                     onResult={p.onAgentResult} payOverride={p.payOverride} understandOverride={p.understandOverride} />
                 ) : (
                   <Section title={`How ${agent.name} pays`}>
