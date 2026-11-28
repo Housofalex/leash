@@ -3,6 +3,7 @@
 import { Keypair } from "@solana/web3.js";
 import assert from "node:assert/strict";
 import { createPrivateKey, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +30,17 @@ async function signIn(kp: Keypair) {
   const v = await post("/api/auth/verify", { owner: kp.publicKey.toBase58(), nonce: ch.data.nonce, signature: signWith(kp, ch.data.message) });
   assert.equal(v.status, 200, JSON.stringify(v.data));
   return { token: v.data.token as string, challenge: ch.data as { nonce: string; message: string } };
+}
+
+/** Database key store: removes the test agent's row (needs the Supabase values in .env.local). */
+async function removeStoredAgent(address: string) {
+  let env = "";
+  try { env = readFileSync(join(__dirname, "..", ".env.local"), "utf8"); } catch { return; }
+  const get = (k: string) => env.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1]?.trim() ?? "";
+  const url = get("SUPABASE_URL").replace(/\/+$/, "");
+  const key = get("SUPABASE_SECRET_KEY");
+  if (!url || !key) return;
+  await fetch(`${url}/rest/v1/managed_agents?address=eq.${address}`, { method: "DELETE", headers: { apikey: key } }).catch(() => {});
 }
 
 let passed = 0;
@@ -160,6 +172,7 @@ async function main() {
     if (created) {
       await rm(join(KEYS_DIR, `${created}.json`), { force: true });
       await rm(join(KEYS_DIR, `${created}.meta.json`), { force: true });
+      await removeStoredAgent(created);
     }
   }
   console.log(`\n${passed} security checks passed`);
