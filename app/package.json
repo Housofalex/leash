@@ -20,7 +20,8 @@
     "test:invoice": "tsx scripts/test-invoice.ts",
     "test:integrations": "tsx --tsconfig scripts/tsconfig.json scripts/test-integrations.ts",
     "migrate-agent-keys": "tsx --tsconfig scripts/tsconfig.json scripts/migrate-agent-keys.ts",
-    "test:keys": "tsx --tsconfig scripts/tsconfig.json scripts/test-keyvault.ts"
+    "test:keys": "tsx --tsconfig scripts/tsconfig.json scripts/test-keyvault.ts",
+    "test:live": "tsx scripts/live-check.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
