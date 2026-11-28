@@ -5,6 +5,9 @@ import { parseInvoiceUrl } from "@/lib/invoice";
 import { invoiceEnabled, readInvoice } from "@/lib/server/invoice";
 import { clientIp, consumeBudget, jsonError, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 
+// Upper bound for this function on serverless hosts (seconds).
+export const maxDuration = 60;
+
 export async function POST(request: Request) {
   const limited = await rateLimit(`invoice:ip:${clientIp(request)}`, 10, 60_000);
   if (limited) return limited;

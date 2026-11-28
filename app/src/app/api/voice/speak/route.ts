@@ -3,6 +3,9 @@
 import { MAX_SPEECH_CHARS, speak, voiceEnabled } from "@/lib/server/voice";
 import { clientIp, consumeBudget, jsonError, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 
+// Upper bound for this function on serverless hosts (seconds).
+export const maxDuration = 45;
+
 export async function POST(request: Request) {
   const limited = await rateLimit(`voice:tts:ip:${clientIp(request)}`, 30, 60_000);
   if (limited) return limited;

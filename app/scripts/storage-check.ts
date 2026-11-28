@@ -8,6 +8,8 @@ import { Keypair } from "@solana/web3.js";
 import assert from "node:assert/strict";
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
@@ -78,7 +80,7 @@ async function main() {
     // Remove everything the test wallets left behind (rate-limit rows are hashed and expire).
     for (const kp of [alice, bob]) {
       const owner = kp.publicKey.toBase58();
-      for (const table of ["activity", "agent_names", "sessions", "auth_challenges"]) {
+      for (const table of ["activity", "agent_names", "sessions", "auth_challenges", "managed_agents"]) {
         await mock("DELETE", `${table}?owner=eq.${owner}`).catch((err) => console.error("cleanup:", err.message));
       }
     }
@@ -140,6 +142,30 @@ async function run(alice: Keypair, bob: Keypair, agentA: string, agentB: string)
     const bobs = await call("GET", "/api/activity", undefined, b.token);
     assert.deepEqual(bobs.data.entries.map((e: { kind: string }) => e.kind), ["deposit"]);
     assert.equal((await call("GET", "/api/activity?agent=bad", undefined, a.token)).status, 400);
+  });
+
+  await check("managed agent keys are stored encrypted and only usable by their owner", async () => {
+    const created = await call("POST", "/api/agents", {}, a.token);
+    assert.equal(created.status, 200, JSON.stringify(created.data));
+    const address = created.data.address as string;
+    const rows = await mock<{ owner: string; secret_enc: string }[]>("GET", `managed_agents?select=owner,secret_enc&address=eq.${address}`);
+    if (rows.length === 0) {
+      // File key store (no AGENT_KEYS_ENCRYPTION_KEY): remove the test key files.
+      const dir = process.env.AGENT_KEYS_DIR || join(homedir(), ".config", "leash", "agents");
+      await rm(join(dir, `${address}.json`), { force: true });
+      await rm(join(dir, `${address}.meta.json`), { force: true });
+      console.log("    (file key store in use; set AGENT_KEYS_ENCRYPTION_KEY to test the database key store)");
+      return;
+    }
+    assert.equal(rows[0].owner, alice.publicKey.toBase58());
+    assert.match(rows[0].secret_enc, /^v1:[A-Za-z0-9_-]+$/);
+    assert.ok(!rows[0].secret_enc.includes("["), "no plain key array");
+    const list = async (token: string) => ((await call("GET", "/api/agents", undefined, token)).data.agents as { address: string }[]).map((x) => x.address);
+    assert.ok((await list(a.token)).includes(address));
+    assert.ok(!(await list(b.token)).includes(address));
+    const pay = (token: string) => call("POST", "/api/agent/pay", { agent: address, recipient: agentB, amountSol: "0.01" }, token);
+    assert.equal((await pay(b.token)).status, 403, "another wallet cannot use the key");
+    assert.equal((await pay(a.token)).status, 404, "owner's key decrypts; no leash yet");
   });
 
   await check("made-up transactions are not logged as owner actions", async () => {

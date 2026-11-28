@@ -8,6 +8,9 @@ import { findLeashAddress, findLeashError, readOnlyProgram, solToLamports } from
 import { logActivity } from "@/lib/server/activity";
 import { clientIp, jsonError, parsePublicKey, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 
+// Upper bound for this function on serverless hosts (seconds).
+export const maxDuration = 60;
+
 const SOL_AMOUNT = /^\d{1,9}(\.\d{1,9})?$/;
 
 export async function POST(request: Request) {

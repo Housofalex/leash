@@ -6,6 +6,9 @@ import { listActivity, recordOwnerTransaction } from "@/lib/server/activity";
 import { clientIp, jsonError, parsePublicKey, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 import { dbEnabled } from "@/lib/server/supabase";
 
+// Upper bound for this function on serverless hosts (seconds).
+export const maxDuration = 30;
+
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
 

@@ -3,16 +3,18 @@
 // Usage (from app/): npm run test:db
 import { PGlite } from "@electric-sql/pglite";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const MIGRATION = join(__dirname, "..", "..", "supabase", "migrations", "20261128000000_leash_storage.sql");
+const DIR = join(__dirname, "..", "..", "supabase", "migrations");
+export const MIGRATIONS = readdirSync(DIR).filter((f) => f.endsWith(".sql")).sort().map((f) => join(DIR, f));
+const runAll = async (db: PGlite) => { for (const m of MIGRATIONS) await db.exec(readFileSync(m, "utf8")); };
 
-/** A fresh database with Supabase's roles and the Leash migration applied. */
+/** A fresh database with Supabase's roles and every Leash migration applied in order. */
 export async function migratedDb(): Promise<PGlite> {
   const db = new PGlite();
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
-  await db.exec(readFileSync(MIGRATION, "utf8"));
+  await runAll(db);
   return db;
 }
 
@@ -28,8 +30,8 @@ async function main() {
   const owner = "11111111111111111111111111111111";
   const k1 = "a".repeat(64), k2 = "b".repeat(64), k3 = "c".repeat(64);
 
-  await check("the migration can be run twice", async () => {
-    await db.exec(readFileSync(MIGRATION, "utf8"));
+  await check("the migrations can be run twice", async () => {
+    await runAll(db);
   });
 
   await db.exec("set role service_role");
@@ -66,6 +68,12 @@ async function main() {
     await assert.rejects(db.query("insert into public.agent_names (owner, agent, name, color, kind) values ($1, $1, 'a', 'red', 'managed')", [owner]));
   });
 
+  await check("managed agent keys must be in the encrypted format", async () => {
+    await db.query("insert into public.managed_agents (address, owner, secret_enc) values ($1, $1, $2)", [owner, `v1:${"A".repeat(123)}`]);
+    await assert.rejects(db.query("insert into public.managed_agents (address, owner, secret_enc) values ($1, $2, $3)",
+      ["22222222222222222222222222222222", owner, JSON.stringify(Array(64).fill(1))]), /check/);
+  });
+
   await check("cleanup removes expired sign-in state", async () => {
     await db.query("insert into public.sessions (id, owner, expires_at) values ($1, $2, now() - interval '1 minute'), ($3, $2, now() + interval '1 hour')", ["0".repeat(32), owner, "1".repeat(32)]);
     await db.query("select public.leash_cleanup()");
@@ -75,7 +83,7 @@ async function main() {
   await check("the anon and authenticated roles can read, write and call nothing", async () => {
     for (const role of ["anon", "authenticated"]) {
       await db.exec(`reset role; set role ${role}`);
-      for (const table of ["activity", "agent_names", "auth_challenges", "sessions", "rate_limits"]) {
+      for (const table of ["activity", "agent_names", "auth_challenges", "sessions", "rate_limits", "managed_agents"]) {
         await assert.rejects(db.query(`select * from public.${table}`), /permission denied/, `${role} read ${table}`);
       }
       await assert.rejects(db.query("insert into public.sessions (id, owner, expires_at) values ($1, $2, now())", ["2".repeat(32), owner]), /permission denied/);
@@ -89,7 +97,7 @@ async function main() {
   await check("row level security is enabled on every table", async () => {
     const rows = (await db.query<{ relname: string; relrowsecurity: boolean }>(
       "select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'")).rows;
-    assert.equal(rows.length, 5);
+    assert.equal(rows.length, 6);
     for (const r of rows) assert.ok(r.relrowsecurity, `${r.relname} has RLS off`);
   });
 

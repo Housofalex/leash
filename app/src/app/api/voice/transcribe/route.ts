@@ -3,6 +3,9 @@
 import { AUDIO_TYPES, MAX_AUDIO_BYTES, transcribe, voiceEnabled } from "@/lib/server/voice";
 import { clientIp, consumeBudget, jsonError, rateLimit, readBytes, sessionOwner } from "@/lib/server/security";
 
+// Upper bound for this function on serverless hosts (seconds).
+export const maxDuration = 45;
+
 export async function POST(request: Request) {
   const limited = await rateLimit(`voice:stt:ip:${clientIp(request)}`, 20, 60_000);
   if (limited) return limited;
