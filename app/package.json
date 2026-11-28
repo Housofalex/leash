@@ -12,7 +12,11 @@
     "smoke:agent": "tsx scripts/agent-smoke-test.ts",
     "test": "tsx scripts/test-leash-math.ts",
     "test:security": "tsx scripts/security-check.ts",
-    "smoke:multi": "tsx scripts/multi-agent-smoke-test.ts"
+    "smoke:multi": "tsx scripts/multi-agent-smoke-test.ts",
+    "test:activity": "tsx --tsconfig scripts/tsconfig.json scripts/test-activity.ts",
+    "test:db": "tsx scripts/test-db.ts",
+    "test:storage": "tsx scripts/storage-check.ts",
+    "mock:supabase": "tsx scripts/mock-supabase.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
@@ -32,6 +36,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/bn.js": "^5.2.0",
     "@types/node": "^20",

@@ -29,9 +29,9 @@ The human types a request. Extract the payment they want:
 Set is_payment_request to false if the message is not asking to send SOL.`;
 
 export async function POST(request: Request) {
-  const limited = rateLimit(`ai:ip:${clientIp(request)}`, 10, 60_000);
+  const limited = await rateLimit(`ai:ip:${clientIp(request)}`, 10, 60_000);
   if (limited) return limited;
-  const owner = sessionOwner(request);
+  const owner = await sessionOwner(request);
   if (!owner) return jsonError(401, "Sign in with your wallet first.");
 
   const body = await readJson<{ text?: unknown }>(request);
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
 
   if (!aiEnabled()) return Response.json(parseWithoutAI(text));
   // Hard daily caps on Anthropic calls (global and per wallet); past them, use the parser.
-  if (!consumeAiBudget(owner)) {
+  if (!await consumeAiBudget(owner)) {
     const fallback = parseWithoutAI(text);
     return Response.json("error" in fallback ? fallback : { ...fallback, note: "AI not used: today's AI limit is reached." });
   }

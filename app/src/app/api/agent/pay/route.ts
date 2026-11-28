@@ -2,19 +2,21 @@
 // Signs agent_pay server-side with the agent key; the on-chain program decides.
 // The owner is taken from the wallet session, never from the request body.
 import { Transaction, type TransactionError } from "@solana/web3.js";
+import { after } from "next/server";
 import { agentKeypairFor, serverConnection } from "@/lib/agent.server";
 import { findLeashAddress, findLeashError, readOnlyProgram, solToLamports } from "@/lib/leash";
+import { logActivity } from "@/lib/server/activity";
 import { clientIp, jsonError, parsePublicKey, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 
 const SOL_AMOUNT = /^\d{1,9}(\.\d{1,9})?$/;
 
 export async function POST(request: Request) {
-  const limited = rateLimit(`pay:ip:${clientIp(request)}`, 12, 60_000);
+  const limited = await rateLimit(`pay:ip:${clientIp(request)}`, 12, 60_000);
   if (limited) return limited;
 
-  const owner = sessionOwner(request);
+  const owner = await sessionOwner(request);
   if (!owner) return jsonError(401, "Sign in with your wallet first.");
-  const ownerLimited = rateLimit(`pay:owner:${owner.toBase58()}`, 20, 60_000);
+  const ownerLimited = await rateLimit(`pay:owner:${owner.toBase58()}`, 20, 60_000);
   if (ownerLimited) return ownerLimited;
 
   const body = await readJson<{ agent?: unknown; recipient?: unknown; amountSol?: unknown }>(request);
@@ -54,8 +56,15 @@ export async function POST(request: Request) {
     const txError = await waitForConfirmation(signature, lastValidBlockHeight);
 
     const noStore = { headers: { "Cache-Control": "no-store" } };
+    const entry = {
+      owner: owner.toBase58(), agent: agent.publicKey.toBase58(), kind: "payment" as const,
+      amountLamports: amount.toString(), recipient: recipient.toBase58(), signature,
+    };
     if (txError) {
       const leashErr = findLeashError(txError);
+      after(() => logActivity({
+        ...entry, result: leashErr ? "blocked" : "failed", reason: leashErr ? leashErr.name : "The transaction failed on-chain.",
+      }));
       return Response.json({
         ok: false,
         signature,
@@ -63,11 +72,18 @@ export async function POST(request: Request) {
         error: leashErr ? leashErr.msg : "The transaction failed on-chain.",
       }, noStore);
     }
+    after(() => logActivity({ ...entry, result: "ok" }));
     return Response.json({ ok: true, signature }, noStore);
   } catch (err) {
     console.error("agent pay failed", err);
     const leashErr = findLeashError(err);
-    if (leashErr) return Response.json({ ok: false, blocked: leashErr, error: leashErr.msg });
+    if (leashErr) {
+      after(() => logActivity({
+        owner: owner.toBase58(), agent: agentKey.toBase58(), kind: "payment", result: "blocked",
+        amountLamports: amount.toString(), recipient: recipient.toBase58(), reason: leashErr.name,
+      }));
+      return Response.json({ ok: false, blocked: leashErr, error: leashErr.msg });
+    }
     return jsonError(500, "The payment could not be sent. Please try again.");
   }
 }

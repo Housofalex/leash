@@ -4,13 +4,14 @@
 import { AnchorProvider } from "@anchor-lang/core";
 import { useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fromSaved, mergeActivity, type LogEntry, type SavedActivity } from "@/lib/activity";
 import { addEntry, cleanName, loadRegistry, saveRegistry, type AgentEntry, type AgentKind } from "@/lib/agentRegistry";
 import {
   decodeLeash, findLeashAddress, friendlyError, lamportsToSol, PROGRAM_ID, readOnlyProgram, solToLamports, walletProgram,
 } from "@/lib/leash";
 import { loadPreview, type PreviewData } from "@/lib/preview";
-import ActivityLog, { type LogEntry } from "./ActivityLog";
+import ActivityLog from "./ActivityLog";
 import AddAgentDialog, { type NewAgent } from "./AddAgentDialog";
 import AgentDetail, { type AgentView } from "./AgentDetail";
 import type { PayReport } from "./AgentPanel";
@@ -22,7 +23,7 @@ import type { LeashEvent } from "./LeashVisual";
 import type { Rules } from "./RulesForm";
 import { WalletButton } from "./site/WalletButton";
 import { Button } from "./ui";
-import { useOwnerSession } from "./useOwnerSession";
+import { SESSION_EVENT, useOwnerSession } from "./useOwnerSession";
 
 type ServerAgent = { address: string; balance: number; kind: "default" | "managed" };
 const FEE_TOP_UP = "0.05";
@@ -31,7 +32,7 @@ export default function Dashboard() {
   const { connection } = useConnection();
   const wallet = useWallet();
   const anchorWallet = useAnchorWallet();
-  const { authFetch, hasSession } = useOwnerSession();
+  const { authFetch, hasSession, signIn } = useOwnerSession();
 
   // Preview mode (dev only, see lib/preview.ts). Always null in production.
   const [preview, setPreview] = useState<PreviewData | null>(null);
@@ -53,6 +54,14 @@ export default function Dashboard() {
   const [addOpen, setAddOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [, setPreviewTick] = useState(0);
+  // Supabase-backed storage (activity history, names across devices); off until configured.
+  const [storage, setStorage] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [saved, setSaved] = useState<LogEntry[]>([]);
+  const [registryOwner, setRegistryOwner] = useState<string | null>(null);
+  const [namesLoadedFor, setNamesLoadedFor] = useState<string | null>(null);
+  const syncedNames = useRef<Map<string, string>>(new Map());
+  const syncReady = storage && signedIn && !preview;
 
   useEffect(() => {
     const t = setTimeout(() => { if (!readTourSeen()) setTourOpen(true); }, 900);
@@ -62,9 +71,24 @@ export default function Dashboard() {
   // Names and colors for this wallet.
   useEffect(() => {
     if (!ownerKey) return;
-    const t = setTimeout(() => setRegistry(preview ? preview.registry : loadRegistry(ownerKey)), 0);
+    const t = setTimeout(() => {
+      setRegistry(preview ? preview.registry : loadRegistry(ownerKey));
+      setRegistryOwner(ownerKey);
+    }, 0);
     return () => clearTimeout(t);
   }, [ownerKey, preview]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSaved([]), 0);
+    return () => clearTimeout(t);
+  }, [ownerKey]);
+
+  useEffect(() => {
+    const check = () => setSignedIn(hasSession());
+    const t = setTimeout(check, 0);
+    window.addEventListener(SESSION_EVENT, check);
+    return () => { clearTimeout(t); window.removeEventListener(SESSION_EVENT, check); };
+  }, [hasSession, ownerKey]);
 
   const updateRegistry = useCallback((fn: (r: AgentEntry[]) => AgentEntry[]) => {
     setRegistry((old) => {
@@ -87,6 +111,7 @@ export default function Dashboard() {
       if (!res.ok) return setServerError(data.error ?? "Couldn't load agents.");
       setServerAgents(data.agents);
       setAiEnabled(data.aiEnabled);
+      setStorage(Boolean(data.storage));
     } catch {
       setServerError("Couldn't reach the app's server.");
     }
@@ -95,7 +120,73 @@ export default function Dashboard() {
   useEffect(() => {
     const t = setTimeout(loadServerAgents, 0);
     return () => clearTimeout(t);
-  }, [loadServerAgents, ownerKey]);
+  }, [loadServerAgents, ownerKey, signedIn]);
+
+  // Saved activity for this wallet (newest 100 entries, all agents).
+  const loadSaved = useCallback(async () => {
+    if (!syncReady || !hasSession()) return;
+    try {
+      const res = await authFetch("/api/activity?limit=100");
+      const data = await res.json();
+      if (res.ok && data.enabled) setSaved((data.entries as SavedActivity[]).map(fromSaved));
+    } catch {
+      /* history stays as it is */
+    }
+  }, [syncReady, authFetch, hasSession]);
+
+  useEffect(() => {
+    const t = setTimeout(loadSaved, 0);
+    return () => clearTimeout(t);
+  }, [loadSaved, ownerKey]);
+
+  // Names and colors saved on the server win over this browser's; local-only ones are uploaded
+  // by the sync effect below.
+  useEffect(() => {
+    if (!syncReady || !ownerKey || registryOwner !== ownerKey || namesLoadedFor === ownerKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await authFetch("/api/agent-names");
+        const data = await res.json();
+        if (cancelled || !res.ok || !data.enabled) return;
+        const remote = data.names as { agent: string; name: string; color: string; kind: AgentKind }[];
+        syncedNames.current = new Map(remote.map((n) => [n.agent, JSON.stringify([n.name, n.color, n.kind])]));
+        updateRegistry((old) => {
+          const next = old.map((e) => {
+            const r = remote.find((n) => n.agent === e.address);
+            return r ? { ...e, name: r.name, color: r.color } : e;
+          });
+          for (const r of remote) {
+            if (!next.some((e) => e.address === r.agent)) next.push({ address: r.agent, name: r.name, color: r.color, kind: r.kind });
+          }
+          return next;
+        });
+        setNamesLoadedFor(ownerKey);
+      } catch {
+        /* keep local names */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [syncReady, ownerKey, registryOwner, namesLoadedFor, authFetch, updateRegistry]);
+
+  useEffect(() => {
+    if (!syncReady || namesLoadedFor !== ownerKey) return;
+    const synced = syncedNames.current;
+    for (const e of registry) {
+      const value = JSON.stringify([e.name, e.color, e.kind]);
+      if (synced.get(e.address) === value) continue;
+      synced.set(e.address, value);
+      authFetch("/api/agent-names", {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agent: e.address, name: e.name, color: e.color, kind: e.kind }),
+      }).catch(() => synced.delete(e.address));
+    }
+    for (const address of [...synced.keys()]) {
+      if (registry.some((e) => e.address === address)) continue;
+      synced.delete(address);
+      authFetch(`/api/agent-names?agent=${encodeURIComponent(address)}`, { method: "DELETE" }).catch(() => {});
+    }
+  }, [registry, syncReady, namesLoadedFor, ownerKey, authFetch]);
 
   // Every leash this wallet owns, straight from the chain (owner is the first field).
   const refresh = useCallback(async () => {
@@ -165,22 +256,36 @@ export default function Dashboard() {
     [connection, anchorWallet],
   );
 
-  const addLog = useCallback((agent: AgentView | null, entry: Omit<LogEntry, "id" | "time">) => {
+  const addLog = useCallback((agent: AgentView | null, entry: Omit<LogEntry, "id" | "at" | "agent" | "group"> & { group?: LogEntry["group"] }) => {
     setLog((old) => [{
-      ...entry, id: Date.now() + Math.random(), time: new Date().toLocaleTimeString(),
-      agent: agent?.address, agentName: agent?.name, agentColor: agent?.color,
+      group: "owner", ...entry, id: `local-${Date.now()}-${Math.random()}`, at: Date.now(), agent: agent?.address,
     }, ...old]);
   }, []);
 
+  // The server reads the transaction from the chain before saving it; only with a session,
+  // so a deposit never triggers an extra sign-in prompt.
+  const reportOwnerTx = useCallback(async (agent: AgentView, signature: string) => {
+    if (!syncReady || !hasSession()) return;
+    try {
+      await authFetch("/api/activity", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agent: agent.address, signature }),
+      });
+      await loadSaved();
+    } catch {
+      /* stays in the session log */
+    }
+  }, [syncReady, hasSession, authFetch, loadSaved]);
+
   async function run(agent: AgentView, label: string, send: () => Promise<string>) {
-    if (process.env.NODE_ENV === "development" && preview) return addLog(agent, { label, ok: false, detail: "Preview mode: nothing was sent." });
+    if (process.env.NODE_ENV === "development" && preview) return addLog(agent, { label, result: "failed", detail: "Preview mode: nothing was sent." });
     setBusy(label);
     try {
       const signature = await send();
-      addLog(agent, { label, ok: true, signature });
+      addLog(agent, { label, result: "ok", signature });
+      reportOwnerTx(agent, signature);
     } catch (err) {
       console.error(label, err);
-      addLog(agent, { label, ok: false, detail: friendlyError(err), signature: (err as { signature?: string }).signature });
+      addLog(agent, { label, result: "failed", detail: friendlyError(err), signature: (err as { signature?: string }).signature });
     } finally {
       setBusy(null);
       refresh();
@@ -228,7 +333,7 @@ export default function Dashboard() {
     const label = paused ? "Pause" : "Unpause";
     const allLabel = paused ? "Pause all agents" : "Resume all agents";
     if (process.env.NODE_ENV === "development" && preview) {
-      targets.forEach((a) => addLog(a, { label, ok: false, detail: "Preview mode: nothing was sent." }));
+      targets.forEach((a) => addLog(a, { label, result: "failed", detail: "Preview mode: nothing was sent." }));
       return;
     }
     if (!wallet.signAllTransactions) return;
@@ -248,13 +353,14 @@ export default function Dashboard() {
         try {
           const sig = await connection.sendRawTransaction(tx.serialize());
           await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
-          addLog(targets[i], { label: `${label} (${allLabel.toLowerCase()})`, ok: true, signature: sig });
+          addLog(targets[i], { label: `${label} (${allLabel.toLowerCase()})`, result: "ok", signature: sig });
+          reportOwnerTx(targets[i], sig);
         } catch (err) {
-          addLog(targets[i], { label: `${label} (${allLabel.toLowerCase()})`, ok: false, detail: friendlyError(err) });
+          addLog(targets[i], { label: `${label} (${allLabel.toLowerCase()})`, result: "failed", detail: friendlyError(err) });
         }
       }));
     } catch (err) {
-      addLog(null, { label: allLabel, ok: false, detail: friendlyError(err) });
+      addLog(null, { label: allLabel, result: "failed", detail: friendlyError(err) });
     } finally {
       setBusy(null);
       refresh();
@@ -286,15 +392,25 @@ export default function Dashboard() {
   function onAgentResult(agent: AgentView, report: PayReport) {
     addLog(agent, {
       label: `Agent: ${report.label}`,
-      ok: report.ok,
+      group: "payment",
+      result: report.ok ? "ok" : report.blocked ? "blocked" : "failed",
       signature: report.signature,
-      detail: report.ok ? undefined : report.blocked ? `Blocked by Leash: ${report.blocked.name}` : report.error,
+      detail: report.ok ? undefined : report.blocked ? `Blocked by Leash: ${report.blocked.msg}` : report.error,
     });
+    setTimeout(loadSaved, 1500); // the server saves agent payments itself
     setReports((r) => ({ ...r, [agent.address]: report }));
     if (report.ok || report.blocked) setEvents((e) => ({ ...e, [agent.address]: { id: Date.now(), kind: report.ok ? "pay" : "block" } }));
     if (preview) setPreviewTick((t) => t + 1);
     refresh();
   }
+
+  const activityStatus = !storage || preview ? undefined
+    : signedIn ? "Saved history: visible on any device where you sign in with this wallet."
+    : "Sign in with your wallet to see the saved history and your agent names from other devices.";
+  const activityAction = storage && !preview && !signedIn ? (
+    <button onClick={() => signIn().catch((err) => addLog(null, { label: "Sign in", result: "failed", detail: friendlyError(err) }))}
+      className="text-sm text-green underline underline-offset-2">Sign in</button>
+  ) : undefined;
 
   const tour = <GuidedTour open={tourOpen} onClose={() => setTourOpen(false)} />;
   const tourLink = (
@@ -394,7 +510,10 @@ export default function Dashboard() {
           agent={current}
           aiEnabled={aiEnabled}
           busy={busy !== null}
-          log={log.filter((l) => l.agent === current.address)}
+          log={mergeActivity(saved.filter((l) => l.agent === current.address), log.filter((l) => l.agent === current.address))}
+          activityStatus={activityStatus}
+          activityAction={activityAction}
+          markUnsaved={syncReady}
           lastReport={reports[current.address] ?? null}
           onDismissReport={() => setReports((r) => ({ ...r, [current.address]: null }))}
           onRename={(name) => updateRegistry((r) => r.map((e) => (e.address === current.address ? { ...e, name: cleanName(name) || e.name } : e)))}

@@ -1,0 +1,145 @@
+// End-to-end checks of the Supabase-backed storage against the running app.
+// 1. npx tsx scripts/mock-supabase.ts
+// 2. SUPABASE_URL=http://127.0.0.1:54329 SUPABASE_SECRET_KEY=sb_secret_local_test npm run dev
+// 3. npm run test:storage
+import { Keypair } from "@solana/web3.js";
+import assert from "node:assert/strict";
+import { createPrivateKey, sign } from "node:crypto";
+
+const APP = process.env.APP_URL ?? "http://localhost:3000";
+const MOCK = process.env.MOCK_SUPABASE_URL ?? "http://127.0.0.1:54329";
+const MOCK_KEY = "sb_secret_local_test";
+
+async function call(method: string, path: string, body?: unknown, token?: string) {
+  const res = await fetch(`${APP}${path}`, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+}
+
+async function mock<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${MOCK}/rest/v1/${path}`, {
+    method, headers: { apikey: MOCK_KEY, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+function signWith(kp: Keypair, message: string): string {
+  const pkcs8 = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(kp.secretKey.slice(0, 32))]);
+  return sign(null, Buffer.from(message, "utf8"), createPrivateKey({ key: pkcs8, format: "der", type: "pkcs8" })).toString("base64");
+}
+
+async function signIn(kp: Keypair) {
+  const owner = kp.publicKey.toBase58();
+  const ch = await call("POST", "/api/auth/challenge", { owner });
+  assert.equal(ch.status, 200, JSON.stringify(ch.data));
+  const v = await call("POST", "/api/auth/verify", { owner, nonce: ch.data.nonce, signature: signWith(kp, ch.data.message) });
+  assert.equal(v.status, 200, JSON.stringify(v.data));
+  return { token: v.data.token as string, challenge: ch.data as { nonce: string; message: string } };
+}
+
+let passed = 0;
+async function check(name: string, fn: () => Promise<void>) {
+  await fn();
+  passed++;
+  console.log(`ok  ${name}`);
+}
+
+async function main() {
+  const alice = Keypair.generate();
+  const bob = Keypair.generate();
+  const agentA = Keypair.generate().publicKey.toBase58();
+  const agentB = Keypair.generate().publicKey.toBase58();
+
+  await check("the app reports that storage is on", async () => {
+    const r = await call("GET", "/api/agents");
+    assert.equal(r.data.storage, true, "start the app with the mock Supabase env vars");
+  });
+
+  const a = await signIn(alice);
+  const b = await signIn(bob);
+
+  await check("sign-in challenges are stored, used once and then deleted", async () => {
+    const replay = await call("POST", "/api/auth/verify", {
+      owner: alice.publicKey.toBase58(), nonce: a.challenge.nonce, signature: signWith(alice, a.challenge.message),
+    });
+    assert.equal(replay.status, 401);
+    const left = await mock<unknown[]>("GET", `auth_challenges?nonce=eq.${a.challenge.nonce}`);
+    assert.equal(left.length, 0);
+  });
+
+  await check("sessions are stored server-side and checked on every request", async () => {
+    const rows = await mock<{ owner: string }[]>("GET", `sessions?owner=eq.${alice.publicKey.toBase58()}`);
+    assert.equal(rows.length, 1);
+    assert.equal((await call("GET", "/api/activity", undefined, a.token)).status, 200);
+    assert.equal((await call("GET", "/api/activity")).status, 401);
+    assert.equal((await call("GET", "/api/activity", undefined, `${a.token}x`)).status, 401);
+  });
+
+  await check("agent names are saved per wallet and validated", async () => {
+    assert.equal((await call("PUT", "/api/agent-names", { agent: agentA, name: "Shopper", color: "#14f195", kind: "managed" })).status, 401);
+    assert.equal((await call("PUT", "/api/agent-names", { agent: agentA, name: "  Shopper  ", color: "#14f195", kind: "managed" }, a.token)).status, 200);
+    assert.equal((await call("PUT", "/api/agent-names", { agent: agentA, name: "Renamed", color: "#00d4ff", kind: "managed" }, a.token)).status, 200);
+    assert.equal((await call("PUT", "/api/agent-names", { agent: agentA, name: "x".repeat(33), color: "#00d4ff", kind: "managed" }, a.token)).status, 400);
+    assert.equal((await call("PUT", "/api/agent-names", { agent: agentA, name: "ok", color: "red", kind: "managed" }, a.token)).status, 400);
+    assert.equal((await call("PUT", "/api/agent-names", { agent: "nope", name: "ok", color: "#000000", kind: "managed" }, a.token)).status, 400);
+    const mine = await call("GET", "/api/agent-names", undefined, a.token);
+    assert.deepEqual(mine.data.names, [{ agent: agentA, name: "Renamed", color: "#00d4ff", kind: "managed" }]);
+    const theirs = await call("GET", "/api/agent-names", undefined, b.token);
+    assert.deepEqual(theirs.data.names, []);
+    assert.equal((await call("DELETE", `/api/agent-names?agent=${agentA}`, undefined, b.token)).status, 200);
+    assert.equal((await call("GET", "/api/agent-names", undefined, a.token)).data.names.length, 1, "bob cannot delete alice's name");
+    assert.equal((await call("DELETE", `/api/agent-names?agent=${agentA}`, undefined, a.token)).status, 200);
+    assert.equal((await call("GET", "/api/agent-names", undefined, a.token)).data.names.length, 0);
+  });
+
+  await check("each wallet only sees its own activity, filterable by agent", async () => {
+    const owner = alice.publicKey.toBase58();
+    await mock("POST", "activity", [
+      { owner, agent: agentA, kind: "payment", result: "ok", amount_lamports: 100000000, recipient: agentB, signature: "2".repeat(88) },
+      { owner, agent: agentB, kind: "payment", result: "blocked", amount_lamports: 900000000, recipient: agentA, reason: "OverTxLimit", signature: "3".repeat(88) },
+      { owner: bob.publicKey.toBase58(), agent: agentA, kind: "deposit", result: "ok", amount_lamports: 1, signature: "4".repeat(88) },
+    ]);
+    const all = await call("GET", "/api/activity", undefined, a.token);
+    assert.equal(all.data.enabled, true);
+    assert.equal(all.data.entries.length, 2);
+    const onlyA = await call("GET", `/api/activity?agent=${agentA}`, undefined, a.token);
+    assert.deepEqual(onlyA.data.entries.map((e: { signature: string }) => e.signature), ["2".repeat(88)]);
+    assert.equal(onlyA.data.entries[0].amountLamports, "100000000");
+    const bobs = await call("GET", "/api/activity", undefined, b.token);
+    assert.deepEqual(bobs.data.entries.map((e: { kind: string }) => e.kind), ["deposit"]);
+    assert.equal((await call("GET", "/api/activity?agent=bad", undefined, a.token)).status, 400);
+  });
+
+  await check("made-up transactions are not logged as owner actions", async () => {
+    const fake = await call("POST", "/api/activity", { agent: agentA, signature: "5".repeat(88) }, a.token);
+    assert.equal(fake.status, 422);
+    assert.equal((await call("POST", "/api/activity", { agent: agentA, signature: "short" }, a.token)).status, 400);
+    assert.equal((await call("POST", "/api/activity", { agent: agentA, signature: "5".repeat(88) })).status, 401);
+  });
+
+  await check("rate limits are counted in the database, under hashed keys only", async () => {
+    let limited = false;
+    for (let i = 0; i < 25 && !limited; i++) {
+      limited = (await call("POST", "/api/auth/challenge", { owner: alice.publicKey.toBase58() })).status === 429;
+    }
+    assert.ok(limited, "auth endpoint should hit its limit");
+    const keys = await mock<{ key: string }[]>("GET", "rate_limits?select=key");
+    assert.ok(keys.length > 0);
+    for (const { key } of keys) assert.match(key, /^[0-9a-f]{64}$/);
+  });
+
+  await check("no IP addresses are stored anywhere", async () => {
+    const dump = JSON.stringify(await Promise.all(
+      ["activity", "agent_names", "auth_challenges", "sessions", "rate_limits"].map((t) => mock("GET", t))));
+    assert.ok(!/\b\d{1,3}(\.\d{1,3}){3}\b|::1|local\b/.test(dump), "found something that looks like an IP");
+  });
+
+  console.log(`\n${passed} checks passed`);
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });

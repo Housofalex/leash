@@ -3,6 +3,9 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useCallback } from "react";
 
 type Session = { token: string; expiresAt: number };
+
+/** Fired on window after a successful sign-in, so views can load signed-in data. */
+export const SESSION_EVENT = "leash-session";
 const storageKey = (owner: string) => `leash-session:${owner}`;
 
 function readSession(owner: string): Session | null {
@@ -44,6 +47,7 @@ export function useOwnerSession() {
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Sign-in failed.");
     const session = (await res.json()) as Session;
     try { window.sessionStorage.setItem(storageKey(owner), JSON.stringify(session)); } catch { /* storage unavailable */ }
+    window.dispatchEvent(new Event(SESSION_EVENT));
     return session.token;
   }, [publicKey, signMessage]);
 

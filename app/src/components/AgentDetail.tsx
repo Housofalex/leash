@@ -5,7 +5,8 @@ import { useMemo, useState } from "react";
 import { explorerAddress, lamportsToSol, shortAddress } from "@/lib/leash";
 import { whenPhrase } from "@/lib/time";
 import type { AgentEntry } from "@/lib/agentRegistry";
-import ActivityLog, { type LogEntry } from "./ActivityLog";
+import type { LogEntry } from "@/lib/activity";
+import ActivityLog from "./ActivityLog";
 import AgentPanel, { type PayReport, type PayResult } from "./AgentPanel";
 import { BlockedNotice, blockSentence } from "./LeashStage";
 import { nextRelease, remaining24h, spendable, spentLast24h, tension, type LeashState } from "./LeashStatus";
@@ -19,6 +20,9 @@ type Props = {
   aiEnabled: boolean;
   busy: boolean;
   log: LogEntry[];
+  activityStatus?: React.ReactNode;
+  activityAction?: React.ReactNode;
+  markUnsaved?: boolean;
   lastReport: PayReport | null;
   onDismissReport: () => void;
   onRename: (name: string) => void;
@@ -225,7 +229,8 @@ export default function AgentDetail(p: Props) {
           </>
         )}
 
-        <ActivityLog entries={p.log} title={`Activity for ${agent.name}`} />
+        <ActivityLog entries={p.log} title={`Activity for ${agent.name}`}
+          status={p.activityStatus} action={p.activityAction} markUnsaved={p.markUnsaved} />
       </div>
     </section>
   );

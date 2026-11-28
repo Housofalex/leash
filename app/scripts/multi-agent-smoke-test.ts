@@ -38,7 +38,9 @@ async function main() {
     body: JSON.stringify({ owner: o.toBase58(), nonce: ch.nonce, signature }),
   })).json();
 
-  const list = (await api("/api/agents", token)).data.agents as { address: string; kind: string }[];
+  const agentsRes = (await api("/api/agents", token)).data;
+  const storage = Boolean(agentsRes.storage);
+  const list = agentsRes.agents as { address: string; kind: string }[];
   const defaultAgent = new PublicKey(list.find((a) => a.kind === "default")!.address);
   let managed = list.find((a) => a.kind === "managed")?.address;
   if (!managed) managed = (await api("/api/agents", token, {})).data.address as string;
@@ -59,7 +61,12 @@ async function main() {
     await program.methods.updateRules(solToLamports("0.05"), solToLamports("0.02"), [shop]).accountsPartial({ owner: o, leash }).rpc();
     await program.methods.setPaused(false).accountsPartial({ owner: o, leash }).rpc();
   }
-  await program.methods.deposit(solToLamports("0.05")).accountsPartial({ owner: o, leash, systemProgram: SystemProgram.programId }).rpc();
+  const depositSig = await program.methods.deposit(solToLamports("0.05")).accountsPartial({ owner: o, leash, systemProgram: SystemProgram.programId }).rpc();
+  // With storage on, the server checks the transaction on-chain before logging it.
+  const logged = await api("/api/activity", token, { agent: m.toBase58(), signature: depositSig });
+  assert.equal(logged.status, 200, JSON.stringify(logged.data));
+  if (storage) assert.equal(logged.data.ok, true, JSON.stringify(logged.data));
+  else assert.equal(logged.data.enabled, false);
   console.log("ok  managed agent has its own leash (0.05 daily, 0.02 per payment)");
 
   const pay = (agent: PublicKey, amountSol: string, to: PublicKey) =>
@@ -73,12 +80,26 @@ async function main() {
   assert.equal(over.data.blocked?.name, "OverTxLimit");
   console.log("ok  managed agent blocked by its own per-payment limit");
 
-  await program.methods.setPaused(true).accountsPartial({ owner: o, leash }).rpc();
+  const pauseSig = await program.methods.setPaused(true).accountsPartial({ owner: o, leash }).rpc();
+  if (storage) assert.equal((await api("/api/activity", token, { agent: m.toBase58(), signature: pauseSig })).data.ok, true);
   const paused = await pay(m, "0.01", shop);
   assert.equal(paused.data.blocked?.name, "Paused");
   const defaultLeash = await program.account.leash.fetch(findLeashAddress(o, defaultAgent));
   assert.equal(defaultLeash.paused, false);
   console.log("ok  pausing the managed agent does not pause the default agent");
+
+  if (storage) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const entries = (await api(`/api/activity?agent=${m.toBase58()}&limit=20`, token)).data.entries as
+      { kind: string; result: string; reason: string | null; signature: string | null; amountLamports: string | null }[];
+    const has = (f: (e: (typeof entries)[number]) => boolean, what: string) => assert.ok(entries.some(f), `missing ${what} in activity`);
+    has((e) => e.kind === "payment" && e.result === "ok" && e.signature === paid.data.signature && e.amountLamports === "10000000", "payment");
+    has((e) => e.kind === "payment" && e.result === "blocked" && e.reason === "OverTxLimit", "OverTxLimit block");
+    has((e) => e.kind === "payment" && e.result === "blocked" && e.reason === "Paused", "Paused block");
+    has((e) => e.kind === "deposit" && e.signature === depositSig && e.amountLamports === "50000000", "deposit");
+    has((e) => e.kind === "pause" && e.signature === pauseSig, "pause");
+    console.log("ok  payments, blocks, deposit and pause are in the saved activity log");
+  }
 
   await program.methods.closeLeash().accountsPartial({ owner: o, leash }).rpc();
   assert.equal(await connection.getAccountInfo(leash), null);
@@ -86,4 +107,4 @@ async function main() {
   console.log("\nALL GOOD");
 }
 
-main().catch((err) => { console.error("FAILED:", err.message ?? err); process.exit(1); });
+main().catch((err) => { console.error("FAILED:", err.stack ?? err); process.exit(1); });

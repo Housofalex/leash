@@ -116,6 +116,20 @@ async function main() {
     await check("the AI route requires a session", async () => {
       assert.equal((await post("/api/agent/understand", { text: "pay 0.01 SOL" })).status, 401);
     });
+
+    await check("activity and agent names require a session and only return the caller's data", async () => {
+      const get = async (path: string, token?: string) => {
+        const res = await fetch(`${APP}${path}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+        return { status: res.status, data: await res.json().catch(() => ({})) };
+      };
+      assert.equal((await get("/api/activity")).status, 401);
+      assert.equal((await get("/api/agent-names")).status, 401);
+      assert.equal((await post("/api/activity", { agent: created, signature: "5".repeat(88) })).status, 401);
+      const mine = await get("/api/activity", a.token);
+      assert.equal(mine.status, 200);
+      // Without Supabase configured the app keeps working and simply reports storage as off.
+      if (mine.data.enabled === false) assert.deepEqual(mine.data.entries, []);
+    });
   } finally {
     if (created) {
       await rm(join(KEYS_DIR, `${created}.json`), { force: true });
