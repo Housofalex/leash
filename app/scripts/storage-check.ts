@@ -2,13 +2,23 @@
 // 1. npx tsx scripts/mock-supabase.ts
 // 2. SUPABASE_URL=http://127.0.0.1:54329 SUPABASE_SECRET_KEY=sb_secret_local_test npm run dev
 // 3. npm run test:storage
+// Against the real project configured in .env.local (app started with it): npm run test:storage -- --real
+// Test rows are deleted at the end; key values are never printed.
 import { Keypair } from "@solana/web3.js";
 import assert from "node:assert/strict";
 import { createPrivateKey, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
-const MOCK = process.env.MOCK_SUPABASE_URL ?? "http://127.0.0.1:54329";
-const MOCK_KEY = "sb_secret_local_test";
+const REAL = process.argv.includes("--real");
+
+function envLocal(name: string): string {
+  const text = readFileSync(join(__dirname, "..", ".env.local"), "utf8");
+  return text.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1]?.trim() ?? "";
+}
+const MOCK = REAL ? envLocal("SUPABASE_URL").replace(/\/+$/, "") : process.env.MOCK_SUPABASE_URL ?? "http://127.0.0.1:54329";
+const MOCK_KEY = REAL ? envLocal("SUPABASE_SECRET_KEY") : "sb_secret_local_test";
 
 async function call(method: string, path: string, body?: unknown, token?: string) {
   const res = await fetch(`${APP}${path}`, {
@@ -21,10 +31,12 @@ async function call(method: string, path: string, body?: unknown, token?: string
 
 async function mock<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${MOCK}/rest/v1/${path}`, {
-    method, headers: { apikey: MOCK_KEY, "content-type": "application/json" },
+    method,
+    headers: { apikey: MOCK_KEY, "content-type": "application/json", ...(MOCK_KEY.startsWith("eyJ") ? { authorization: `Bearer ${MOCK_KEY}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
+  if (!res.ok) throw new Error(`storage ${method} ${path.split("?")[0]} failed: ${res.status}`);
   return (text ? JSON.parse(text) : null) as T;
 }
 
@@ -60,6 +72,21 @@ async function main() {
     assert.equal(r.data.storage, true, "start the app with the mock Supabase env vars");
   });
 
+  try {
+    await run(alice, bob, agentA, agentB);
+  } finally {
+    // Remove everything the test wallets left behind (rate-limit rows are hashed and expire).
+    for (const kp of [alice, bob]) {
+      const owner = kp.publicKey.toBase58();
+      for (const table of ["activity", "agent_names", "sessions", "auth_challenges"]) {
+        await mock("DELETE", `${table}?owner=eq.${owner}`).catch((err) => console.error("cleanup:", err.message));
+      }
+    }
+  }
+  console.log(`\n${passed} checks passed${REAL ? " (real Supabase project, test rows removed)" : ""}`);
+}
+
+async function run(alice: Keypair, bob: Keypair, agentA: string, agentB: string) {
   const a = await signIn(alice);
   const b = await signIn(bob);
 
@@ -100,9 +127,9 @@ async function main() {
   await check("each wallet only sees its own activity, filterable by agent", async () => {
     const owner = alice.publicKey.toBase58();
     await mock("POST", "activity", [
-      { owner, agent: agentA, kind: "payment", result: "ok", amount_lamports: 100000000, recipient: agentB, signature: "2".repeat(88) },
+      { owner, agent: agentA, kind: "payment", result: "ok", amount_lamports: 100000000, recipient: agentB, reason: null, signature: "2".repeat(88) },
       { owner, agent: agentB, kind: "payment", result: "blocked", amount_lamports: 900000000, recipient: agentA, reason: "OverTxLimit", signature: "3".repeat(88) },
-      { owner: bob.publicKey.toBase58(), agent: agentA, kind: "deposit", result: "ok", amount_lamports: 1, signature: "4".repeat(88) },
+      { owner: bob.publicKey.toBase58(), agent: agentA, kind: "deposit", result: "ok", amount_lamports: 1, recipient: null, reason: null, signature: "4".repeat(88) },
     ]);
     const all = await call("GET", "/api/activity", undefined, a.token);
     assert.equal(all.data.enabled, true);
@@ -135,11 +162,9 @@ async function main() {
 
   await check("no IP addresses are stored anywhere", async () => {
     const dump = JSON.stringify(await Promise.all(
-      ["activity", "agent_names", "auth_challenges", "sessions", "rate_limits"].map((t) => mock("GET", t))));
+      ["activity", "agent_names", "auth_challenges", "sessions", "rate_limits"].map((t) => mock("GET", `${t}?select=*`))));
     assert.ok(!/\b\d{1,3}(\.\d{1,3}){3}\b|::1|local\b/.test(dump), "found something that looks like an IP");
   });
-
-  console.log(`\n${passed} checks passed`);
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });

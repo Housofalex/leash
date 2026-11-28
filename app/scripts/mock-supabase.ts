@@ -68,7 +68,10 @@ async function main() {
         return prefer.includes("return=representation") ? reply(200, r.rows) : reply(204);
       }
       if (req.method === "POST") {
-        for (const row of Array.isArray(body) ? body : [body]) {
+        const rows = Array.isArray(body) ? body : [body];
+        const shape = (r: object) => Object.keys(r).sort().join(",");
+        if (rows.some((r) => shape(r) !== shape(rows[0]))) return reply(400, { code: "PGRST102", message: "All object keys must match" });
+        for (const row of rows) {
           const cols = Object.keys(row).filter((c) => NAME.test(c));
           const params = cols.map((_, i) => `$${i + 1}`).join(", ");
           const conflict = url.searchParams.get("on_conflict");
