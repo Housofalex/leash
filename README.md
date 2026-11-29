@@ -6,9 +6,13 @@ Leash gives an agent a budget instead of a wallet. The money sits in a program-o
 Solana program checks every payment against rules set by the owner. A buggy, prompt-injected or
 compromised agent cannot spend outside those rules, because the agent's own code never enforces them.
 
-- **Live demo:** _coming soon_ <!-- add the deployed URL -->
-- **Demo video:** _coming soon_ <!-- add the video URL -->
-- **Program (devnet):** [`qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK`](https://explorer.solana.com/address/qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK?cluster=devnet)
+The live demo runs Claude as the agent's request reader: type or speak a payment request, Claude
+turns it into a payment proposal, you confirm, and the Solana program decides. Without an Anthropic
+key the app falls back to a deterministic simple reader.
+
+- **Live demo (devnet):** https://leash-rust-nine.vercel.app
+- **Demo video:** https://youtu.be/QVORS40qhMU
+- **Program ID (devnet):** [`qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK`](https://explorer.solana.com/address/qV2n22wCxc4e7kznweass2dAK2C8hTqrc1VWXJxogCK?cluster=devnet)
 
 ---
 
@@ -31,9 +35,9 @@ Leash separates **holding** money from **spending** it:
 - Only the owner can deposit, withdraw, pause, change rules or close the vault.
 - One owner can run **several agents**: each gets its own leash (PDA per owner and agent) with its
   own rules, budget and pause switch, plus "pause all" and "resume all" actions.
-- The owner can **talk to the agent** (ElevenLabs speech to text) and hear its answers, and can hand
-  it an **invoice link** (Firecrawl extraction). Either way the owner confirms every payment and the
-  on-chain rules decide.
+- The owner can **type or talk to the agent** (Claude reads the request; ElevenLabs turns speech into
+  text and reads the answers aloud), and can hand it an **invoice link** (Firecrawl extraction).
+  Either way the owner confirms every payment and the on-chain rules decide.
 
 ## How it works
 
@@ -80,24 +84,29 @@ emits a `PaymentMade` event for auditing.
 ## Architecture
 
 ```
- Owner (Phantom)                     Agent server (Next.js API routes)
-      |  create / deposit / rules /       |  POST /api/agent/understand  -> Anthropic API (request -> payment)
-      |  pause / withdraw / close          |  POST /api/agent/pay         -> signs agent_pay with the agent key
+ Owner (Phantom)                     Agent server (Next.js API routes, wallet sign-in required)
+      |  create / deposit / rules /       |  POST /api/agent/understand  -> Claude (request -> payment proposal)
+      |  pause / withdraw / close          |  POST /api/agent/invoice     -> Firecrawl (invoice page -> proposal)
+      |                                    |  POST /api/voice/transcribe  -> ElevenLabs speech to text
+      |                                    |  POST /api/voice/speak       -> ElevenLabs text to speech
+      |                                    |  POST /api/agent/pay         -> signs agent_pay with the agent key
       v                                    v
  +----------------------------------------------------------------------+
  |  Leash program (Anchor, Solana devnet)                               |
  |  Leash PDA  seeds = ["leash", owner, agent]                          |
- |  owner, agent, daily_limit, per_tx_limit, spent_today, window_start, |
- |  paused, allowlist[<=10], bump   +   the vault's lamports            |
+ |  owner, agent, daily_limit, per_tx_limit, paused, allowlist[<=10],   |
+ |  bump, hourly_spent[25], last_hour   +   the vault's lamports        |
  +----------------------------------------------------------------------+
                                            |
                                            v  (optional, server only)
                                  Supabase Postgres: activity log, agent names,
-                                 sign-in challenges and sessions, rate limits
+                                 encrypted agent keys, sessions, rate limits
 ```
 
 - **Solana program** (`programs/leash/`): Anchor program. One PDA per owner/agent pair stores the
-  rules and holds the SOL. Deposits use a System Program CPI; payouts adjust lamports directly
+  rules and holds the SOL. (`spent_today` and `window_start` remain in the account from the first,
+  fixed-window layout so older leashes can be upgraded in place; the rolling limit uses
+  `hourly_spent` and `last_hour`.) Deposits use a System Program CPI; payouts adjust lamports directly
   because the program owns the account.
 - **Web app** (`app/`): Next.js site with a 3D scroll-driven intro, product pages and the owner
   dashboard. Owner actions are signed in Phantom and sent through the Anchor client.
@@ -106,13 +115,18 @@ emits a `PaymentMade` event for auditing.
   never reach the browser. Every route that acts requires a wallet sign-in: the owner signs a
   one-time message, the server issues a short-lived session, and payments always use the session's
   wallet as the leash owner. A natural-language request is turned into a
-  structured payment intent by Claude (Anthropic API) with schema-validated output; the server then
+  structured payment intent by Claude (`claude-haiku-4-5`, schema-validated output); the server then
   checks that the recipient address appears verbatim in the request. The owner confirms before the
-  agent signs. Without an API key, a deterministic parser is used instead.
+  agent signs. Without an API key, after the daily AI cap, or if the API call fails, the
+  deterministic simple reader (`app/src/lib/parseRequest.ts`) is used instead.
 - **Voice** (`/api/voice/*`): the browser records only after the owner clicks **Speak**; the server
   sends the audio to ElevenLabs Speech to Text (`scribe_v2`) and the transcript goes through the
-  normal request flow. Answers (the explanation, "paid", "Blocked by Leash" with the reason) are read
-  aloud with ElevenLabs Text to Speech; a mute toggle turns this off.
+  normal request flow (so Claude reads spoken requests too). Answers (the explanation, "paid",
+  "Blocked by Leash" with the reason) are read aloud with ElevenLabs Text to Speech; a mute toggle
+  turns this off. Before speaking, `app/src/lib/speech.ts` leaves out wallet addresses, signatures,
+  invoice numbers, links and other long codes (saying "Please check that the wallet address is
+  correct, then confirm." instead) and writes numbers as words ("0.01 SOL" becomes "zero point zero
+  one SOL"). The text on screen is unchanged.
 - **Invoices** (`/api/agent/invoice`): Firecrawl scrapes the page and extracts amount, currency,
   address and purpose with a JSON schema (no Anthropic key needed). The page is untrusted: the
   address and amount must appear verbatim on the page, the currency must be SOL, the text shown to
@@ -142,7 +156,8 @@ emits a `PaymentMade` event for auditing.
 | Fonts | Geist and Geist Mono, self-hosted through `next/font` |
 
 Privacy: no analytics, no cookies, and the browser talks only to this site and the devnet RPC. The
-browser keeps the tour flag, agent names and a one-hour sign-in session. With Supabase enabled, the
+browser keeps the tour flag, the voice mute setting and agent names in localStorage, and a one-hour
+sign-in session in sessionStorage. With Supabase enabled, the
 server stores wallet and agent addresses, amounts, results and transaction signatures; no IP
 addresses (rate-limit keys are HMAC hashes) and no personal data.
 
@@ -219,8 +234,9 @@ in any browser with a microphone (the page must be `localhost` or HTTPS).
 
 ### Supabase (optional)
 
-1. Open the Supabase project, go to **SQL Editor**, paste the contents of
-   `supabase/migrations/20261128000000_leash_storage.sql` and click **Run**. It is safe to run again.
+1. Open the Supabase project, go to **SQL Editor**, and run the two files in
+   `supabase/migrations/` in order: `20261128000000_leash_storage.sql`, then
+   `20261128120000_managed_agent_keys.sql`. Both are safe to run again.
 2. Copy the **Project URL** into `SUPABASE_URL` and a **secret key** into `SUPABASE_SECRET_KEY`
    in `app/.env.local` (and in the hosting provider's environment variables). Set `SESSION_SECRET`
    too, so sessions work on every server instance.
@@ -252,6 +268,7 @@ npm run test:db         # migration: rate limiter, AI budget, constraints, RLS a
 npm run test:activity   # which transactions count as owner actions; merging saved and session entries
 npm run test:keys       # agent key encryption: round trip, tampering, swapped rows, key formats
 npm run test:invoice    # invoice validation with honest, wrong and prompt-injected extractions
+npm run test:speech     # spoken text: no addresses, signatures or invoice numbers; numbers in words
 npm run test:integrations # requests sent to ElevenLabs and Firecrawl (stubbed, no keys needed)
 npm run mock:supabase   # local stand-in for Supabase's REST API on port 54329, then:
 SUPABASE_URL=http://127.0.0.1:54329 SUPABASE_SECRET_KEY=sb_secret_local_test npm run dev
@@ -259,7 +276,8 @@ npm run test:storage    # sessions, names, per-wallet activity, encrypted agent 
 npm run test:storage -- --real   # the same against the Supabase project in .env.local (test rows removed)
 ```
 
-`npm test` checks the dashboard's leash math with realistic balances, `npm run build` type-checks
+`npm run test:live` checks the real ElevenLabs and Firecrawl integrations through the running app
+(uses a few real credits). `npm test` checks the dashboard's leash math with realistic balances, `npm run build` type-checks
 and builds the app, and `npm run lint` runs ESLint (including a guard against unsafe bn.js calls).
 
 ## Project layout
@@ -274,7 +292,7 @@ programs/leash/tests/        LiteSVM tests
 app/src/app/                 pages (/, /product, /how-to-use, /roadmap, /legal, /app) and API routes
 app/src/components/          dashboard, agent panel, intro, site frame
 app/src/components/three/    3D scene, rope simulation, exploded view
-app/src/lib/                 program client helpers, IDL, request parser
+app/src/lib/                 program client helpers, IDL, simple reader, invoice checks, speech text
 app/src/lib/server/          sign-in, rate limits, Supabase, activity, names, key vault, voice, invoices
 app/src/app/invoice/         sample invoice pages for the demo
 app/scripts/                 devnet smoke tests, storage tests, screenshot tooling
@@ -283,9 +301,42 @@ supabase/migrations/         SQL for the optional Supabase storage
 
 ## Hackathon
 
-Built for the **Dev3pack Solana hackathon**.
+Built solo during the **Dev3pack Global Hackathon 2026**.
 
-Tracks entered: _to be added_ <!-- list the tracks -->
+## Prize tracks
+
+**Best App Overall on Solana.** Leash solves a real gap (agents need to spend, but wallets have no
+limits) with rules enforced by the Solana program itself (`programs/leash/src/instructions/agent_pay.rs`,
+rolling limit in `programs/leash/src/state.rs`), covered by 16 LiteSVM tests and shipped as a live
+devnet app with a dashboard, multi-agent support and explorer proof of every payment and block.
+
+**Best Agentic App on Solana.** The agent acts on its own key but can only call `agent_pay`, so a
+buggy or prompt-injected agent still cannot break the owner's rules. Claude turns typed or spoken
+requests into payment proposals (`app/src/app/api/agent/understand/route.ts`), the agent server signs
+(`app/src/app/api/agent/pay/route.ts`), and a rejected payment shows as "Blocked by Leash" with the
+on-chain error.
+
+**Best DeFi App on Solana.** Leash is on-chain spending control for automated finance: bots and agents
+moving money get a vault with a per-payment limit, a rolling 24-hour limit, a recipient allowlist and
+a pause switch, checked with overflow-safe math before any lamports move. One owner can run several
+bots, each with its own leash, budget and pause, plus "pause all".
+
+**Best Solana app built with ElevenLabs.** The owner can speak a payment request (Speech to Text,
+`scribe_v2`, `app/src/app/api/voice/transcribe/route.ts`) and hear the agent's answers (Text to
+Speech, `app/src/app/api/voice/speak/route.ts`). Spoken answers skip wallet addresses, signatures and
+invoice numbers and read numbers naturally (`app/src/lib/speech.ts`).
+
+**Best Solana app using Firecrawl.** "Pay an invoice" sends a link to Firecrawl, which scrapes the
+page and extracts amount, currency, address and purpose with a JSON schema (`app/src/lib/server/invoice.ts`).
+Leash treats the page as untrusted (`app/src/lib/invoice.ts`): values must appear verbatim on the
+page, and text aimed at AI assistants or extra addresses trigger prompt-injection warnings (try
+`/invoice/suspicious`).
+
+**Best Solana app using Supabase.** Supabase Postgres stores the activity log per agent, agent names
+across devices, sessions and rate limits, and app-managed agent keys encrypted with AES-256-GCM
+(`supabase/migrations/`, `app/src/lib/server/supabase.ts`, `activity.ts`, `agentNames.ts`,
+`keyVault.ts`). Every table has Row Level Security on with no public access; only the server's secret
+key can read or write.
 
 ## Roadmap
 
@@ -314,7 +365,7 @@ known limits. Devnet only; not audited.
 
 ## License
 
-[MIT](LICENSE) © 2026 Slix
+[MIT](LICENSE)
 
 Leash is an independent project built on Solana. It is not affiliated with or endorsed by the Solana
 Foundation. Devnet only; no real funds.
