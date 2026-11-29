@@ -1,6 +1,7 @@
 // POST /api/voice/speak { text }  (Authorization: Bearer <session>) -> audio/mpeg
 // Reads the agent's short answers out loud with ElevenLabs.
 import { MAX_SPEECH_CHARS, speak, voiceEnabled } from "@/lib/server/voice";
+import { toSpeech } from "@/lib/speech";
 import { clientIp, consumeBudget, jsonError, rateLimit, readJson, sessionOwner } from "@/lib/server/security";
 
 // Upper bound for this function on serverless hosts (seconds).
@@ -23,7 +24,8 @@ export async function POST(request: Request) {
   if (!(await consumeBudget("voice", owner))) return jsonError(429, "Today's voice limit is reached.");
 
   try {
-    const audio = await speak(text);
+    // Addresses, signatures and invoice numbers are left out; numbers are read as words.
+    const audio = await speak(toSpeech(text));
     return new Response(audio, { headers: { "content-type": "audio/mpeg", "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("speech failed", err instanceof Error ? err.message : err);

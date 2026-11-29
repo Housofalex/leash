@@ -18,6 +18,7 @@
     "test:storage": "tsx scripts/storage-check.ts",
     "mock:supabase": "tsx scripts/mock-supabase.ts",
     "test:invoice": "tsx scripts/test-invoice.ts",
+    "test:speech": "tsx scripts/test-speech.ts",
     "test:integrations": "tsx --tsconfig scripts/tsconfig.json scripts/test-integrations.ts",
     "migrate-agent-keys": "tsx --tsconfig scripts/tsconfig.json scripts/migrate-agent-keys.ts",
     "test:keys": "tsx --tsconfig scripts/tsconfig.json scripts/test-keyvault.ts",
